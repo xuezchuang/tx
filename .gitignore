@@ -1,0 +1,30 @@
+# Unreal generated files
+Binaries/
+Build/
+Content/
+DerivedDataCache/
+Intermediate/
+photo/
+Saved/
+
+# IDE and local user files
+.vs/
+.vscode/
+*.sln
+*.slnx
+*.suo
+*.opensdf
+*.sdf
+*.VC.db
+*.VC.opendb
+
+# Build outputs and logs
+*.log
+*.obj
+*.pdb
+*.dll
+*.exe
+
+# OS noise
+.DS_Store
+Thumbs.db

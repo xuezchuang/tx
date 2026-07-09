@@ -1,0 +1,18 @@
+[
+  {
+    "MonsterId": "monster_wolf_001",
+    "DisplayName": "Wild Beast Placeholder",
+    "Level": 1,
+    "MaxHealth": 90.0,
+    "MaxMana": 0.0,
+    "Attack": 9.0,
+    "Defense": 2.0,
+    "MoveSpeed": 360.0,
+    "AttackRange": 160.0,
+    "ChaseRange": 1200.0,
+    "AttackCooldown": 1.4,
+    "RespawnDelay": 8.0,
+    "ExpReward": 30,
+    "DropItemId": "item_potion_small"
+  }
+]

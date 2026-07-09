@@ -1,0 +1,13 @@
+[
+  {
+    "EquipmentId": "equip_training_sword",
+    "ItemId": "item_training_sword",
+    "DisplayName": "Training Sword",
+    "Slot": 0,
+    "HealthBonus": 0.0,
+    "ManaBonus": 0.0,
+    "AttackBonus": 6.0,
+    "DefenseBonus": 0.0,
+    "MoveSpeedBonus": 0.0
+  }
+]

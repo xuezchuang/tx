@@ -1,0 +1,40 @@
+# Git-owned project files
+.git/
+.gitignore
+.p4ignore
+.vsconfig
+AGENTS.md
+README.md
+Source/
+Config/
+Tools/
+*.uproject
+
+# Unreal generated files
+Binaries/
+Build/
+DerivedDataCache/
+Intermediate/
+Saved/
+
+# IDE and local user files
+.vs/
+.vscode/
+*.sln
+*.slnx
+*.suo
+*.opensdf
+*.sdf
+*.VC.db
+*.VC.opendb
+
+# Build outputs and logs
+*.log
+*.obj
+*.pdb
+*.dll
+*.exe
+
+# OS noise
+.DS_Store
+Thumbs.db

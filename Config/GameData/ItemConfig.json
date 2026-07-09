@@ -1,0 +1,19 @@
+[
+  {
+    "ItemId": "item_potion_small",
+    "DisplayName": "Small Recovery Pill",
+    "Description": "Placeholder consumable that restores health and mana.",
+    "ItemType": 0,
+    "MaxStack": 20,
+    "HealAmount": 35.0,
+    "ManaAmount": 15.0
+  },
+  {
+    "ItemId": "item_training_sword",
+    "DisplayName": "Training Sword",
+    "Description": "Placeholder weapon used to test equipment bonuses.",
+    "ItemType": 1,
+    "MaxStack": 1,
+    "EquipmentId": "equip_training_sword"
+  }
+]

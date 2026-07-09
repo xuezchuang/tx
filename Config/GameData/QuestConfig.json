@@ -1,0 +1,23 @@
+[
+  {
+    "QuestId": "quest_kill_wolf_001",
+    "DisplayName": "Clear the Outskirts",
+    "Description": "Defeat one nearby monster placeholder.",
+    "QuestType": 0,
+    "Objective": {
+      "MonsterId": "monster_wolf_001",
+      "RequiredCount": 1
+    },
+    "Reward": {
+      "Experience": 60,
+      "ItemIds": [
+        "item_potion_small",
+        "item_training_sword"
+      ],
+      "ItemCounts": [
+        2,
+        1
+      ]
+    }
+  }
+]
