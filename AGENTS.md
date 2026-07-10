@@ -2,7 +2,7 @@
 
 ## Project Direction
 
-- This workspace is the Unreal Engine client project at `D:\ueDemo\tx`.
+- This workspace is the Unreal Engine client project at `D:\ue\tx`.
 - The MMO server project is `https://github.com/xuezchuang/server_mmorpg.git`.
 - The finished server is intended to run on the user's NAS and act as the authoritative MMO backend for this UE project.
 - Treat the NAS as the deployment target, not as a place for experimental client code. Keep the UE client and server repo separate unless the user explicitly asks to vendor or mirror files.
@@ -24,39 +24,49 @@
 
 ## Connection Plan
 
-- Local server repo location: clone or keep `server_mmorpg` outside this UE client folder, for example `D:\ueDemo\server_mmorpg`.
+- Local server repo location: keep `server_mmorpg` outside this UE client folder at `D:\ue\server_mmorpg`.
 - UE client connection code should live under `Source/GameClient`, preferably a small network subsystem/client wrapper, while shared message definitions stay in `GameProtocol`.
 - Endpoint config should be data-driven, not hard-coded. Use project config, command line, or environment variables.
-- Recommended config keys:
-  - `MMO_SERVER_HOST`: local dev can be `127.0.0.1`; NAS/LAN deployment should use the NAS LAN IP or DNS name.
-  - `MMO_SERVER_PORT`: gameplay gateway port.
-  - `MMO_HTTP_PORT`: optional login, health, or admin HTTP port.
-  - `MMO_USE_TLS`: enable for public internet exposure; LAN-only dev can be false.
-- Recommended UE config section once implemented:
+- Implemented environment overrides:
+  - `MMO_SERVER_HOST`: local development or an SSH tunnel can use `127.0.0.1`; NAS/LAN deployment should use the reachable NAS address.
+  - `MMO_LOGIN_PORT`: LoginServer TCP port.
+  - `MMO_GATE_PORT`: GateServer TCP port.
+  - `MMO_LEGACY_SAFE_CODE`: required only for the legacy security handshake; supply it at runtime and never commit it to config or source.
+- Implemented UE config section:
 
 ```ini
 [/Script/GameClient.MMOClientSettings]
-ServerHost=127.0.0.1
-ServerPort=7777
-HttpPort=8080
-bUseTLS=false
+ServerHost=snowsome.com
+LoginPort=15000
+GatePort=14060
+LegacyInitialRCode=130
+LegacyProtocolVersion=20180408
 ```
 
-## NAS Deployment Record
+## Authoritative Linux Server Record
 
-These values are from the local SSH config entry `nas_direct`.
+These values identify the currently running authoritative `server_mmorpg` instance.
 
-- NAS host/IP: `192.168.30.101`
-- NAS SSH user: `root`
-- NAS SSH alias: `nas_direct`
-- NAS deploy path: `/root/server_mmorpg`
-- Server repo on NAS: `https://github.com/xuezchuang/server_mmorpg.git`
-- Runtime style: current repo uses native Linux CMake binaries plus `restart.sh`; add a systemd unit once startup is stable.
-- Public/LAN game endpoint: `192.168.30.101:14060` for GateServer TCP, plus `192.168.30.101:14100` if UDP/KCP gateway is enabled.
-- Public/LAN login endpoint: `192.168.30.101:15000` or `192.168.30.101:15001`, depending on which login config the UE client implements.
-- Internal service ports: DB `11000`, Center `12000`, Game `13000`, Gate `14060`, UDP gate `14100`, Login `15000`/`15001`.
-- Database/storage path: MySQL on NAS localhost `127.0.0.1:3306`; data is owned by the NAS MySQL service.
+- SSH command/alias: `ssh nas-com`
+- SSH endpoint: `root@snowsome.com:22340`
+- Remote hostname: `snow2`
+- Server deploy path: `/root/server_mmorpg`
+- Server repository: `https://github.com/xuezchuang/server_mmorpg.git`
+- Systemd unit: `server_mmorpg.service`; it is enabled and active. The unit runs `/usr/bin/env bash /root/server_mmorpg/restart.sh` with `/root/server_mmorpg` as its working directory.
+- `/root/server_mmorpg` is a deployed source/build tree without Git metadata. Do not assume `git pull` works there; compare and synchronize from the local Git working copy, preserve runtime configuration/logs and the deployment-specific `restart.sh`, and restart the service only after build and compatibility checks pass.
+- Active server process ports: DB `11000`, Center `12000`, Game `13000`, Gate TCP `14060`, Login `15000`.
+- Public TCP reachability from the development machine was verified for `snowsome.com:14060` and `snowsome.com:15000` on 2026-07-10.
+- Active runtime settings come from `bin/config/*.conf`. In particular, `bin/config/config_login.conf` sets Login `15000`; older `bin/login_config/config_server.xml` copies still say `15001` and must not be treated as runtime truth.
+- Database/storage path: MySQL on the server at `127.0.0.1:3306`; data is owned by the server's MySQL service.
+- WSL host `home` and the Alibaba Cloud ECS may contain old source or deployment copies, but they are not the active authoritative runtime. Do not deploy there unless the user explicitly changes the target.
 - Backup path/schedule: TODO
+
+## Network Reference
+
+- `D:\ue\MMOARPG\Plugins` is the approved reference implementation for UE network communication. Its TCP path was previously tested and should be reused where it is sound.
+- Reuse the proven connection, receive/send, framing, heartbeat, and UE integration pieces selectively; inspect and adapt them instead of copying the unfinished plugin wholesale.
+- The authoritative server source controls packet framing, message ids, enum values, field types, serialization, and validation. Reference-plugin protocol structs must be changed to match the server, never treated as a second source of truth.
+- After importing or changing network code, re-verify TCP connect, partial/sticky packet handling, reconnect, heartbeat, and at least one request/response round trip against the active server.
 
 ## Server Implementation Expectations
 
@@ -71,14 +81,16 @@ These values are from the local SSH config entry `nas_direct`.
 
 ## Development Workflow
 
-- Work on the server in the `server_mmorpg` repo and on UE client integration in this repo.
+- Work on the server in `D:\ue\server_mmorpg` (then synchronize it to `/root/server_mmorpg` on `nas-com`) and on UE client integration in this repo.
+- Treat gameplay data, network contracts, and persisted fields as cross-repository changes. A change to message ids, packet layouts, enum values, DTO fields, serialization, database fields, or shared gameplay config must update the server and UE client in the same task.
+- Do not mark a cross-repository change complete after changing only one side. Verify the server build/tests, UE build/tests, and an actual compatibility round trip before deployment.
+- Keep `Config/GameData` and the server's corresponding config/schema synchronized whenever either side changes; prefer a generator or shared schema once the format stabilizes.
 - When adding a new gameplay feature, update in this order:
   1. Shared protocol/schema.
   2. Authoritative server logic and persistence.
   3. UE client request/event handling.
   4. UI/animation feedback.
   5. Integration test or manual connection checklist.
-- Keep `Config/GameData` and server config synchronized. If duplication becomes painful, create a generator instead of maintaining two hand-edited copies.
 - Before marking NAS deployment done, verify:
   - server starts after NAS reboot or service restart;
   - health endpoint responds from LAN;
@@ -88,8 +100,6 @@ These values are from the local SSH config entry `nas_direct`.
 
 ## Open Questions For The User
 
-- What is the NAS LAN IP or DNS name?
-- What SSH user and deployment path should be used?
-- Should the server be LAN-only or reachable over the public internet?
-- What protocol does `server_mmorpg` already use or prefer: TCP, WebSocket, UDP, HTTP, or a mix?
-- What database/storage should run on the NAS?
+- Should the currently reachable public Gate/Login ports remain public, or be restricted before real accounts are used?
+- Is UDP/KCP required in the first client milestone, or should the first integration use GateServer TCP only?
+- What backup path and schedule should protect the server database and character data?
