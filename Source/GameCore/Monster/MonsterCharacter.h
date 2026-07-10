@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "Character/BaseCharacter.h"
+#include "MMO/Client/MMOClientTypes.h"
 #include "RPGTypes.h"
 #include "MonsterCharacter.generated.h"
 
@@ -25,6 +26,15 @@ public:
 	UFUNCTION(BlueprintPure, Category = "RPG|Monster")
 	EMonsterAIState GetAIState() const { return AIState; }
 
+	void ApplyAuthoritativeMonsterState(const FMMOClientMonsterInstance& State);
+	void ClearAuthoritativeMonsterState();
+
+	UFUNCTION(BlueprintPure, Category = "MMO|Monster")
+	bool IsAuthoritativeMonster() const { return bAuthoritativeMonster; }
+
+	UFUNCTION(BlueprintPure, Category = "MMO|Monster")
+	int64 GetAuthoritativeEntityId() const { return AuthoritativeEntityId; }
+
 protected:
 	virtual void BeginPlay() override;
 	virtual void HandleDeath() override;
@@ -47,7 +57,11 @@ private:
 	float LastAttackTime = -1000.0f;
 	FMonsterConfigRow MonsterConfigCache;
 	FTimerHandle RespawnTimerHandle;
+	bool bAuthoritativeMonster = false;
+	int64 AuthoritativeEntityId = 0;
+	int64 AuthoritativeRevision = 0;
 
+	bool IsAuthoritativeOnlineSession() const;
 	void UpdateAI(float DeltaSeconds);
 	void FindTarget();
 	void UpdatePatrol(float DeltaSeconds);

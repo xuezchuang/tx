@@ -18,7 +18,8 @@ public class GameClient : ModuleRules
 			"GameProtocol",
 			"UMG",
 			"Slate",
-			"SlateCore"
+			"SlateCore",
+			"Sockets"
 		});
 	}
 }

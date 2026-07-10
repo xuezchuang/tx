@@ -9,6 +9,7 @@
 #include "Engine/World.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Inventory/InventoryComponent.h"
+#include "MMO/MMOClientStateSubsystem.h"
 #include "Kismet/GameplayStatics.h"
 #include "Quest/QuestComponent.h"
 #include "UObject/ConstructorHelpers.h"
@@ -44,11 +45,17 @@ void AMonsterCharacter::BeginPlay()
 void AMonsterCharacter::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
+	if (bAuthoritativeMonster || IsAuthoritativeOnlineSession()) return;
 	UpdateAI(DeltaSeconds);
 }
 
 void AMonsterCharacter::LoadMonsterConfig()
 {
+	if (bAuthoritativeMonster || IsAuthoritativeOnlineSession())
+	{
+		UE_LOG(LogTemp, Warning, TEXT("[MMO] Local monster config cannot overwrite authoritative monster state."));
+		return;
+	}
 	UWorld* World = GetWorld();
 	UConfigManager* ConfigManager = World && World->GetGameInstance() ? World->GetGameInstance()->GetSubsystem<UConfigManager>() : nullptr;
 	const FMonsterConfigRow* MonsterConfig = ConfigManager ? ConfigManager->GetMonsterConfig(MonsterId) : nullptr;
@@ -84,6 +91,11 @@ void AMonsterCharacter::LoadMonsterConfig()
 
 void AMonsterCharacter::SetMonsterId(const FString& InMonsterId)
 {
+	if (bAuthoritativeMonster || IsAuthoritativeOnlineSession())
+	{
+		UE_LOG(LogTemp, Warning, TEXT("[MMO] Local monster identity cannot overwrite authoritative monster state."));
+		return;
+	}
 	if (!InMonsterId.IsEmpty())
 	{
 		MonsterId = InMonsterId;
@@ -95,6 +107,7 @@ void AMonsterCharacter::SetMonsterId(const FString& InMonsterId)
 void AMonsterCharacter::HandleKilledBy_Implementation(AActor* Killer)
 {
 	Super::HandleKilledBy_Implementation(Killer);
+	if (bAuthoritativeMonster || IsAuthoritativeOnlineSession()) return;
 
 	if (!Killer)
 	{
@@ -123,6 +136,11 @@ void AMonsterCharacter::HandleKilledBy_Implementation(AActor* Killer)
 void AMonsterCharacter::HandleDeath()
 {
 	Super::HandleDeath();
+	if (bAuthoritativeMonster || IsAuthoritativeOnlineSession())
+	{
+		AIState = EMonsterAIState::Dead;
+		return;
+	}
 	AIState = EMonsterAIState::Dead;
 	TargetActor = nullptr;
 	SetActorEnableCollision(false);
@@ -131,6 +149,59 @@ void AMonsterCharacter::HandleDeath()
 	const float Delay = FMath::Max(1.0f, MonsterConfigCache.RespawnDelay);
 	GetWorldTimerManager().SetTimer(RespawnTimerHandle, this, &AMonsterCharacter::Respawn, Delay, false);
 	UE_LOG(LogTemp, Log, TEXT("[RPG] Monster %s will respawn in %.1fs"), *MonsterId, Delay);
+}
+
+void AMonsterCharacter::ApplyAuthoritativeMonsterState(const FMMOClientMonsterInstance& State)
+{
+	if (State.EntityId <= 0 || State.DefinitionId <= 0
+		|| (bAuthoritativeMonster && State.EntityId != AuthoritativeEntityId)
+		|| (AuthoritativeRevision != 0 && State.Revision != 0 && State.Revision < AuthoritativeRevision))
+	{
+		return;
+	}
+	bAuthoritativeMonster = true;
+	AuthoritativeEntityId = State.EntityId;
+	AuthoritativeRevision = State.Revision;
+	MonsterId = FString::Printf(TEXT("%lld"), State.DefinitionId);
+	CharacterConfigId = MonsterId;
+	SetActorLocationAndRotation(State.Location, State.Rotation, false, nullptr, ETeleportType::TeleportPhysics);
+
+	const bool bDeadState = State.LifeState == EMMOClientMonsterLifeState::Dead
+		|| State.LifeState == EMMOClientMonsterLifeState::Despawning;
+	if (AttributeComponent)
+	{
+		AttributeComponent->ApplyAuthoritativeProgression(State.Level, 0);
+		AttributeComponent->ApplyAuthoritativeCombatSnapshot(State.Attributes, State.Resources, bDeadState);
+	}
+	AIState = bDeadState ? EMonsterAIState::Dead : EMonsterAIState::Idle;
+	SetActorHiddenInGame(bDeadState);
+	SetActorEnableCollision(!bDeadState);
+	if (UCharacterMovementComponent* Movement = GetCharacterMovement())
+	{
+		if (bDeadState) Movement->DisableMovement();
+		else Movement->SetMovementMode(MOVE_Walking);
+	}
+}
+
+void AMonsterCharacter::ClearAuthoritativeMonsterState()
+{
+	bAuthoritativeMonster = false;
+	AuthoritativeEntityId = 0;
+	AuthoritativeRevision = 0;
+	if (AttributeComponent)
+	{
+		AttributeComponent->ClearAuthoritativeCombatSnapshot();
+		AttributeComponent->ClearAuthoritativeProgression();
+	}
+}
+
+bool AMonsterCharacter::IsAuthoritativeOnlineSession() const
+{
+	const UGameInstance* GameInstance = GetGameInstance();
+	const UMMOClientStateSubsystem* State = GameInstance
+		? GameInstance->GetSubsystem<UMMOClientStateSubsystem>()
+		: nullptr;
+	return State && State->HasAuthoritativeState();
 }
 
 void AMonsterCharacter::UpdateAI(float DeltaSeconds)
@@ -270,6 +341,7 @@ void AMonsterCharacter::PickPatrolDestination()
 
 void AMonsterCharacter::Respawn()
 {
+	if (bAuthoritativeMonster || IsAuthoritativeOnlineSession()) return;
 	AIState = EMonsterAIState::Respawn;
 	SetActorLocation(SpawnLocation);
 	SetActorHiddenInGame(false);

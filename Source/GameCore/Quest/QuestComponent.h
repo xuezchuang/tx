@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "Components/ActorComponent.h"
+#include "MMO/Client/MMOClientTypes.h"
 #include "RPGTypes.h"
 #include "QuestComponent.generated.h"
 
@@ -30,10 +31,29 @@ public:
 	UFUNCTION(BlueprintPure, Category = "RPG|Quest")
 	EQuestState GetQuestState(const FString& QuestId) const;
 
+	void ApplyAuthoritativeQuestJournal(const FMMOClientQuestJournal& NewJournal);
+
+	void ClearAuthoritativeQuestJournal();
+
+	UFUNCTION(BlueprintPure, Category = "MMO|Quest")
+	bool IsAuthoritativeQuestJournalActive() const { return bAuthoritativeQuestJournalActive; }
+
+	UFUNCTION(BlueprintPure, Category = "MMO|Quest")
+	FMMOClientQuestJournal GetAuthoritativeQuestJournal() const { return AuthoritativeQuestJournal; }
+
+	UFUNCTION(BlueprintPure, Category = "MMO|Quest")
+	bool FindAuthoritativeQuest(int64 QuestId, FMMOClientQuestState& OutQuest) const;
+
 	TArray<FQuestProgressSave> GetQuestProgressArray() const;
 	void SetQuestProgressArray(const TArray<FQuestProgressSave>& ProgressArray);
 
 private:
 	UPROPERTY(VisibleAnywhere, Category = "RPG|Quest")
 	TMap<FString, FQuestProgressSave> ActiveQuests;
+
+	UPROPERTY(VisibleAnywhere, Category = "MMO|Quest")
+	FMMOClientQuestJournal AuthoritativeQuestJournal;
+
+	UPROPERTY(VisibleAnywhere, Category = "MMO|Quest")
+	bool bAuthoritativeQuestJournalActive = false;
 };

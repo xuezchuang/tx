@@ -30,6 +30,11 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "RPG|Combat")
 	void ConfigureBasicAttack(float InRange, float InRadius, float InCooldown);
 
+	void SetAuthoritativeCombatMode(bool bEnabled) { bAuthoritativeCombatMode = bEnabled; }
+
+	UFUNCTION(BlueprintPure, Category = "MMO|Combat")
+	bool IsAuthoritativeCombatMode() const { return bAuthoritativeCombatMode; }
+
 private:
 	UPROPERTY(EditAnywhere, Category = "RPG|Combat")
 	float BasicAttackRange = 180.0f;
@@ -41,6 +46,9 @@ private:
 	float BasicAttackCooldown = 0.8f;
 
 	float LastBasicAttackTime = -1000.0f;
+
+	UPROPERTY(VisibleAnywhere, Category = "MMO|Combat")
+	bool bAuthoritativeCombatMode = false;
 
 	bool DealAreaDamage(const FString& SourceId, float SkillPower, float Range, float Radius);
 	void CollectTargets(float Range, float Radius, TArray<AActor*>& OutTargets) const;

@@ -12,6 +12,11 @@ UCombatComponent::UCombatComponent()
 
 bool UCombatComponent::BasicAttack()
 {
+	if (bAuthoritativeCombatMode)
+	{
+		UE_LOG(LogTemp, Verbose, TEXT("[MMO] BasicAttack requires a server command in authoritative mode."));
+		return false;
+	}
 	const UWorld* World = GetWorld();
 	if (!World)
 	{
@@ -30,6 +35,11 @@ bool UCombatComponent::BasicAttack()
 
 bool UCombatComponent::ExecuteSkill(const FSkillConfigRow& SkillConfig)
 {
+	if (bAuthoritativeCombatMode)
+	{
+		UE_LOG(LogTemp, Verbose, TEXT("[MMO] ExecuteSkill requires a server command in authoritative mode."));
+		return false;
+	}
 	if (SkillConfig.TargetType == ESkillTargetType::Self)
 	{
 		UE_LOG(LogTemp, Log, TEXT("[RPG] Skill %s is self-targeted; no combat effect is defined yet."), *SkillConfig.SkillId);
@@ -41,6 +51,7 @@ bool UCombatComponent::ExecuteSkill(const FSkillConfigRow& SkillConfig)
 
 bool UCombatComponent::ApplyDamageToActor(AActor* TargetActor, float SkillPower, const FString& SourceId)
 {
+	if (bAuthoritativeCombatMode) return false;
 	AActor* OwnerActor = GetOwner();
 	if (!OwnerActor || !TargetActor || TargetActor == OwnerActor || !IsHostileTarget(TargetActor))
 	{
@@ -50,6 +61,11 @@ bool UCombatComponent::ApplyDamageToActor(AActor* TargetActor, float SkillPower,
 	UAttributeComponent* SourceAttributes = OwnerActor->FindComponentByClass<UAttributeComponent>();
 	UAttributeComponent* TargetAttributes = TargetActor->FindComponentByClass<UAttributeComponent>();
 	if (!SourceAttributes || !TargetAttributes || SourceAttributes->IsDead() || TargetAttributes->IsDead())
+	{
+		return false;
+	}
+	if (TargetAttributes->IsAuthoritativeProgressionActive()
+		|| TargetAttributes->IsAuthoritativeCombatStateActive())
 	{
 		return false;
 	}

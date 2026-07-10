@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "Character/BaseCharacter.h"
 #include "InputActionValue.h"
+#include "MMO/Client/MMOMovementTypes.h"
 #include "PlayerCharacter.generated.h"
 
 class UCameraComponent;
@@ -10,6 +11,11 @@ class UEquipmentComponent;
 class UInputAction;
 class UInputMappingContext;
 class UInventoryComponent;
+class UMMOClientStateSubsystem;
+class UMMOCombatStateSubsystem;
+class UMMOCharacterGameplayStateSubsystem;
+class UMMOClientTargetingSubsystem;
+class UMMOClientMovementStateSubsystem;
 class UQuestComponent;
 class USpringArmComponent;
 
@@ -23,6 +29,7 @@ public:
 
 	virtual void Tick(float DeltaSeconds) override;
 	virtual void SetupPlayerInputComponent(UInputComponent* PlayerInputComponent) override;
+	virtual void PawnClientRestart() override;
 
 	UFUNCTION(BlueprintPure, Category = "RPG|Player")
 	UInventoryComponent* GetInventoryComponent() const { return InventoryComponent; }
@@ -35,6 +42,7 @@ public:
 
 protected:
 	virtual void BeginPlay() override;
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "RPG|Camera")
 	TObjectPtr<USpringArmComponent> CameraBoom;
@@ -84,6 +92,9 @@ protected:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "RPG|Input")
 	TObjectPtr<UInputAction> InteractAction;
 
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "RPG|Input")
+	TObjectPtr<UInputAction> TargetAction;
+
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "RPG|Skill")
 	TArray<FString> KnownSkillIds;
 
@@ -105,7 +116,29 @@ protected:
 private:
 	bool bSprinting = false;
 	float LastQinggongTime = -1000.0f;
+	float TargetRefreshAccumulator = 0.0f;
+	float MovementSampleAccumulator = 0.0f;
+	int64 NextMovementInputSequence = 1;
+	bool bHasPendingMovementCorrection = false;
+	FVector PendingMovementCorrectionLocation = FVector::ZeroVector;
+	FRotator PendingMovementCorrectionRotation = FRotator::ZeroRotator;
+	TWeakObjectPtr<UMMOClientStateSubsystem> MMOStateSubsystem;
+	TWeakObjectPtr<UMMOCombatStateSubsystem> MMOCombatStateSubsystem;
+	TWeakObjectPtr<UMMOCharacterGameplayStateSubsystem> MMOGameplayStateSubsystem;
+	TWeakObjectPtr<UMMOClientTargetingSubsystem> MMOTargetingSubsystem;
+	TWeakObjectPtr<UMMOClientMovementStateSubsystem> MMOMovementStateSubsystem;
 
+	void BindMMOClientState();
+	UFUNCTION()
+	void HandleMMOClientStateChanged();
+	UFUNCTION()
+	void HandleMMOSkillCastsChanged(int64 CasterEntityId);
+	UFUNCTION()
+	void HandleMMOSkillBookChanged();
+	UFUNCTION()
+	void HandleMMOQuestJournalChanged();
+	UFUNCTION()
+	void HandleMMOLocalMovementCorrection(const FMMOClientMovementCorrection& Correction);
 	void BuildDefaultInputMapping();
 	void Move(const FInputActionValue& Value);
 	void Look(const FInputActionValue& Value);
@@ -117,5 +150,7 @@ private:
 	void CastSkillTwo();
 	void CastSkillThree();
 	void Interact();
+	void SelectTarget();
+	void SampleAuthoritativeMovement(float DeltaSeconds);
 	void UpdateSprintSpeed();
 };

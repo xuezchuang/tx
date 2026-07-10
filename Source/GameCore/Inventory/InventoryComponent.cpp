@@ -13,6 +13,11 @@ UInventoryComponent::UInventoryComponent()
 
 bool UInventoryComponent::AddItem(const FString& ItemId, int32 Count)
 {
+	if (bAuthoritativeInventoryActive)
+	{
+		UE_LOG(LogTemp, Warning, TEXT("[MMO] Rejected local AddItem while authoritative inventory is active."));
+		return false;
+	}
 	if (ItemId.IsEmpty() || Count <= 0)
 	{
 		return false;
@@ -50,6 +55,11 @@ bool UInventoryComponent::AddItem(const FString& ItemId, int32 Count)
 
 bool UInventoryComponent::RemoveItem(const FString& ItemId, int32 Count)
 {
+	if (bAuthoritativeInventoryActive)
+	{
+		UE_LOG(LogTemp, Warning, TEXT("[MMO] Rejected local RemoveItem while authoritative inventory is active."));
+		return false;
+	}
 	if (ItemId.IsEmpty() || Count <= 0 || GetItemCount(ItemId) < Count)
 	{
 		return false;
@@ -80,6 +90,11 @@ bool UInventoryComponent::RemoveItem(const FString& ItemId, int32 Count)
 
 bool UInventoryComponent::UseItem(const FString& ItemId)
 {
+	if (bAuthoritativeInventoryActive)
+	{
+		UE_LOG(LogTemp, Warning, TEXT("[MMO] UseItem must be sent as a server command while authoritative inventory is active."));
+		return false;
+	}
 	if (GetItemCount(ItemId) <= 0)
 	{
 		return false;
@@ -137,12 +152,68 @@ int32 UInventoryComponent::GetItemCount(const FString& ItemId) const
 
 void UInventoryComponent::SetItems(const TArray<FInventoryItemStack>& NewItems)
 {
+	bAuthoritativeInventoryActive = false;
+	AuthoritativeContainers.Reset();
 	Items = NewItems;
 	Items.RemoveAll([](const FInventoryItemStack& Stack)
 	{
 		return Stack.ItemId.IsEmpty() || Stack.Count <= 0;
 	});
 	OnInventoryChanged.Broadcast();
+}
+
+void UInventoryComponent::ApplyAuthoritativeInventory(
+	const TArray<FMMOClientInventoryContainer>& NewContainers)
+{
+	AuthoritativeContainers = NewContainers;
+	bAuthoritativeInventoryActive = true;
+
+	// Compatibility projection for existing single-player widgets and queries.
+	// Exact MMO placement remains available in AuthoritativeContainers.
+	TMap<int64, int32> CountsByDefinition;
+	for (const FMMOClientInventoryContainer& Container : AuthoritativeContainers)
+	{
+		if (Container.Kind == EMMOClientInventoryContainerKind::CharacterBank)
+		{
+			continue;
+		}
+		for (const FMMOClientInventorySlot& Slot : Container.Slots)
+		{
+			CountsByDefinition.FindOrAdd(Slot.ItemDefinitionId) += FMath::Max(0, Slot.Quantity);
+		}
+	}
+
+	Items.Reset(CountsByDefinition.Num());
+	for (const TPair<int64, int32>& Pair : CountsByDefinition)
+	{
+		FInventoryItemStack Stack;
+		Stack.ItemId = FString::Printf(TEXT("%lld"), Pair.Key);
+		Stack.Count = Pair.Value;
+		Items.Add(MoveTemp(Stack));
+	}
+	OnInventoryChanged.Broadcast();
+}
+
+void UInventoryComponent::ClearAuthoritativeInventory()
+{
+	if (!bAuthoritativeInventoryActive && AuthoritativeContainers.IsEmpty()) return;
+	bAuthoritativeInventoryActive = false;
+	AuthoritativeContainers.Reset();
+	Items.Reset();
+	OnInventoryChanged.Broadcast();
+}
+
+int32 UInventoryComponent::GetAuthoritativeItemCountByDefinition(const int64 DefinitionId) const
+{
+	int64 Total = 0;
+	for (const FMMOClientInventoryContainer& Container : AuthoritativeContainers)
+	{
+		for (const FMMOClientInventorySlot& Slot : Container.Slots)
+		{
+			if (Slot.ItemDefinitionId == DefinitionId) Total += Slot.Quantity;
+		}
+	}
+	return static_cast<int32>(FMath::Clamp<int64>(Total, 0, MAX_int32));
 }
 
 int32 UInventoryComponent::FindItemIndex(const FString& ItemId) const

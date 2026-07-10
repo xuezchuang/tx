@@ -13,6 +13,11 @@ UQuestComponent::UQuestComponent()
 
 bool UQuestComponent::AcceptQuest(const FString& QuestId)
 {
+	if (bAuthoritativeQuestJournalActive)
+	{
+		UE_LOG(LogTemp, Warning, TEXT("[MMO] AcceptQuest must be sent as server intent while the authoritative journal is active."));
+		return false;
+	}
 	if (QuestId.IsEmpty() || ActiveQuests.Contains(QuestId))
 	{
 		return false;
@@ -40,6 +45,10 @@ bool UQuestComponent::AcceptQuest(const FString& QuestId)
 
 void UQuestComponent::NotifyMonsterKilled(const FString& MonsterId)
 {
+	if (bAuthoritativeQuestJournalActive)
+	{
+		return;
+	}
 	if (MonsterId.IsEmpty())
 	{
 		return;
@@ -90,6 +99,11 @@ void UQuestComponent::NotifyMonsterKilled(const FString& MonsterId)
 
 bool UQuestComponent::CompleteQuest(const FString& QuestId)
 {
+	if (bAuthoritativeQuestJournalActive)
+	{
+		UE_LOG(LogTemp, Warning, TEXT("[MMO] CompleteQuest must be sent as server intent while the authoritative journal is active."));
+		return false;
+	}
 	FQuestProgressSave* Progress = ActiveQuests.Find(QuestId);
 	if (!Progress || Progress->State != EQuestState::ReadyToTurnIn)
 	{
@@ -140,6 +154,8 @@ TArray<FQuestProgressSave> UQuestComponent::GetQuestProgressArray() const
 
 void UQuestComponent::SetQuestProgressArray(const TArray<FQuestProgressSave>& ProgressArray)
 {
+	bAuthoritativeQuestJournalActive = false;
+	AuthoritativeQuestJournal = FMMOClientQuestJournal{};
 	ActiveQuests.Reset();
 	for (const FQuestProgressSave& Progress : ProgressArray)
 	{
@@ -149,4 +165,33 @@ void UQuestComponent::SetQuestProgressArray(const TArray<FQuestProgressSave>& Pr
 		}
 	}
 	OnQuestChanged.Broadcast();
+}
+
+void UQuestComponent::ApplyAuthoritativeQuestJournal(const FMMOClientQuestJournal& NewJournal)
+{
+	AuthoritativeQuestJournal = NewJournal;
+	bAuthoritativeQuestJournalActive = true;
+	OnQuestChanged.Broadcast();
+}
+
+void UQuestComponent::ClearAuthoritativeQuestJournal()
+{
+	if (!bAuthoritativeQuestJournalActive) return;
+	bAuthoritativeQuestJournalActive = false;
+	AuthoritativeQuestJournal = FMMOClientQuestJournal{};
+	OnQuestChanged.Broadcast();
+}
+
+bool UQuestComponent::FindAuthoritativeQuest(const int64 QuestId, FMMOClientQuestState& OutQuest) const
+{
+	OutQuest = FMMOClientQuestState{};
+	for (const FMMOClientQuestState& Quest : AuthoritativeQuestJournal.ActiveQuests)
+	{
+		if (Quest.QuestId == QuestId)
+		{
+			OutQuest = Quest;
+			return true;
+		}
+	}
+	return false;
 }

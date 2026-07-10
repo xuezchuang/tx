@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "Components/ActorComponent.h"
+#include "MMO/Client/MMOClientTypes.h"
 #include "RPGTypes.h"
 #include "AttributeComponent.generated.h"
 
@@ -63,8 +64,22 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "RPG|Attributes")
 	void AddExperience(int32 Amount);
 
+	void ApplyAuthoritativeProgression(int32 InLevel, int64 InExperience);
+
+	void ClearAuthoritativeProgression();
+
+	UFUNCTION(BlueprintPure, Category = "MMO|Attributes")
+	bool IsAuthoritativeProgressionActive() const { return bAuthoritativeProgressionActive; }
+
 	UFUNCTION(BlueprintCallable, Category = "RPG|Attributes")
 	void SetEquipmentBonuses(float HealthBonus, float ManaBonus, float AttackBonus, float DefenseBonus, float MoveSpeedBonus);
+	void SetAuthoritativeEquipmentBonuses(float HealthBonus, float ManaBonus, float AttackBonus, float DefenseBonus, float MoveSpeedBonus);
+	void ApplyAuthoritativeCombatSnapshot(const TArray<FMMOClientAttributeValue>& Attributes,
+		const TArray<FMMOClientResourcePool>& Resources, bool bInDead);
+	void ClearAuthoritativeCombatSnapshot();
+
+	UFUNCTION(BlueprintPure, Category = "MMO|Attributes")
+	bool IsAuthoritativeCombatStateActive() const { return bAuthoritativeCombatStateActive; }
 
 	UFUNCTION(BlueprintCallable, Category = "RPG|Attributes")
 	void ReviveFull();
@@ -148,6 +163,12 @@ private:
 	UPROPERTY(VisibleAnywhere, Category = "RPG|Attributes")
 	bool bDead = false;
 
+	UPROPERTY(VisibleAnywhere, Category = "MMO|Attributes")
+	bool bAuthoritativeProgressionActive = false;
+
+	UPROPERTY(VisibleAnywhere, Category = "MMO|Attributes")
+	bool bAuthoritativeCombatStateActive = false;
+
 	float EquipmentHealthBonus = 0.0f;
 	float EquipmentManaBonus = 0.0f;
 	float EquipmentAttackBonus = 0.0f;
@@ -155,6 +176,7 @@ private:
 	float EquipmentMoveSpeedBonus = 0.0f;
 
 	void LevelUp();
+	void SetEquipmentBonusesInternal(float HealthBonus, float ManaBonus, float AttackBonus, float DefenseBonus, float MoveSpeedBonus);
 	void ClampResources();
 	void ApplyMovementSpeed() const;
 };

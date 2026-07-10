@@ -17,6 +17,11 @@ void UAttributeComponent::BeginPlay()
 
 void UAttributeComponent::InitializeAttributes(int32 InLevel, float InMaxHealth, float InMaxMana, float InAttack, float InDefense, float InMoveSpeed, float InMaxStamina)
 {
+	if (bAuthoritativeProgressionActive)
+	{
+		UE_LOG(LogTemp, Warning, TEXT("[MMO] InitializeAttributes cannot overwrite authoritative progression."));
+		return;
+	}
 	Level = FMath::Max(1, InLevel);
 	MaxHealth = FMath::Max(1.0f, InMaxHealth);
 	MaxMana = FMath::Max(0.0f, InMaxMana);
@@ -33,6 +38,11 @@ void UAttributeComponent::InitializeAttributes(int32 InLevel, float InMaxHealth,
 
 void UAttributeComponent::ApplySnapshot(const FAttributeSnapshot& Snapshot)
 {
+	if (bAuthoritativeProgressionActive)
+	{
+		UE_LOG(LogTemp, Warning, TEXT("[MMO] Local attribute snapshots cannot overwrite authoritative progression."));
+		return;
+	}
 	Level = FMath::Max(1, Snapshot.Level);
 	Experience = FMath::Max(0, Snapshot.Experience);
 	ExperienceToNextLevel = FMath::Max(1, Snapshot.ExperienceToNextLevel);
@@ -70,6 +80,11 @@ FAttributeSnapshot UAttributeComponent::MakeSnapshot() const
 
 float UAttributeComponent::ApplyDamage(float DamageAmount, AActor* DamageCauser)
 {
+	if (bAuthoritativeCombatStateActive)
+	{
+		UE_LOG(LogTemp, Warning, TEXT("[MMO] Local damage cannot mutate authoritative combat resources."));
+		return 0.0f;
+	}
 	if (bDead || DamageAmount <= 0.0f)
 	{
 		return 0.0f;
@@ -97,6 +112,7 @@ float UAttributeComponent::ApplyDamage(float DamageAmount, AActor* DamageCauser)
 
 void UAttributeComponent::RestoreHealth(float Amount)
 {
+	if (bAuthoritativeCombatStateActive) return;
 	if (Amount <= 0.0f || bDead)
 	{
 		return;
@@ -109,6 +125,7 @@ void UAttributeComponent::RestoreHealth(float Amount)
 
 void UAttributeComponent::RestoreMana(float Amount)
 {
+	if (bAuthoritativeCombatStateActive) return;
 	if (Amount <= 0.0f)
 	{
 		return;
@@ -121,6 +138,7 @@ void UAttributeComponent::RestoreMana(float Amount)
 
 void UAttributeComponent::RestoreStamina(float Amount)
 {
+	if (bAuthoritativeCombatStateActive) return;
 	if (Amount <= 0.0f)
 	{
 		return;
@@ -133,6 +151,7 @@ void UAttributeComponent::RestoreStamina(float Amount)
 
 bool UAttributeComponent::SpendMana(float Amount)
 {
+	if (bAuthoritativeCombatStateActive) return false;
 	if (Amount <= 0.0f)
 	{
 		return true;
@@ -151,6 +170,7 @@ bool UAttributeComponent::SpendMana(float Amount)
 
 bool UAttributeComponent::SpendStamina(float Amount)
 {
+	if (bAuthoritativeCombatStateActive) return false;
 	if (Amount <= 0.0f)
 	{
 		return true;
@@ -169,6 +189,11 @@ bool UAttributeComponent::SpendStamina(float Amount)
 
 void UAttributeComponent::AddExperience(int32 Amount)
 {
+	if (bAuthoritativeProgressionActive)
+	{
+		UE_LOG(LogTemp, Warning, TEXT("[MMO] AddExperience is server-authoritative while an MMO character snapshot is active."));
+		return;
+	}
 	if (Amount <= 0)
 	{
 		return;
@@ -188,7 +213,96 @@ void UAttributeComponent::AddExperience(int32 Amount)
 	}
 }
 
+void UAttributeComponent::ApplyAuthoritativeProgression(const int32 InLevel, const int64 InExperience)
+{
+	const int32 OldLevel = Level;
+	Level = FMath::Max(1, InLevel);
+	Experience = static_cast<int32>(FMath::Clamp<int64>(InExperience, 0, MAX_int32));
+	bAuthoritativeProgressionActive = true;
+	if (OldLevel != Level) OnLevelChanged.Broadcast(OldLevel, Level);
+}
+
+void UAttributeComponent::ClearAuthoritativeProgression()
+{
+	bAuthoritativeProgressionActive = false;
+}
+
 void UAttributeComponent::SetEquipmentBonuses(float HealthBonus, float ManaBonus, float AttackBonus, float DefenseBonus, float MoveSpeedBonus)
+{
+	if (bAuthoritativeProgressionActive)
+	{
+		UE_LOG(LogTemp, Warning, TEXT("[MMO] Local equipment bonuses cannot overwrite authoritative equipment state."));
+		return;
+	}
+	SetEquipmentBonusesInternal(HealthBonus, ManaBonus, AttackBonus, DefenseBonus, MoveSpeedBonus);
+}
+
+void UAttributeComponent::SetAuthoritativeEquipmentBonuses(
+	float HealthBonus, float ManaBonus, float AttackBonus, float DefenseBonus, float MoveSpeedBonus)
+{
+	SetEquipmentBonusesInternal(HealthBonus, ManaBonus, AttackBonus, DefenseBonus, MoveSpeedBonus);
+}
+
+void UAttributeComponent::ApplyAuthoritativeCombatSnapshot(
+	const TArray<FMMOClientAttributeValue>& Attributes,
+	const TArray<FMMOClientResourcePool>& Resources,
+	const bool bInDead)
+{
+	const float OldHealth = CurrentHealth;
+	const float OldMana = CurrentMana;
+	for (const FMMOClientAttributeValue& Attribute : Attributes)
+	{
+		const float Value = static_cast<float>(Attribute.FinalValue);
+		switch (Attribute.Attribute)
+		{
+		case EMMOClientAttributeType::MaxHealth: MaxHealth = FMath::Max(1.0f, Value); break;
+		case EMMOClientAttributeType::MaxMana: MaxMana = FMath::Max(0.0f, Value); break;
+		case EMMOClientAttributeType::PhysicalAttack:
+		case EMMOClientAttributeType::SpellPower: Attack = FMath::Max(0.0f, Value); break;
+		case EMMOClientAttributeType::Armor:
+		case EMMOClientAttributeType::MagicResistance: Defense = FMath::Max(0.0f, Value); break;
+		case EMMOClientAttributeType::MoveSpeed: MoveSpeed = FMath::Max(1.0f, Value); break;
+		default: break;
+		}
+	}
+	for (const FMMOClientResourcePool& Resource : Resources)
+	{
+		const float Current = static_cast<float>(Resource.Current);
+		const float Maximum = static_cast<float>(Resource.Maximum);
+		switch (Resource.Type)
+		{
+		case EMMOClientResourceType::Health:
+			MaxHealth = FMath::Max(1.0f, Maximum);
+			CurrentHealth = Current;
+			break;
+		case EMMOClientResourceType::Mana:
+			MaxMana = FMath::Max(0.0f, Maximum);
+			CurrentMana = Current;
+			break;
+		case EMMOClientResourceType::Stamina:
+			MaxStamina = FMath::Max(0.0f, Maximum);
+			CurrentStamina = Current;
+			break;
+		default: break;
+		}
+	}
+	bDead = bInDead;
+	bAuthoritativeCombatStateActive = true;
+	ClampResources();
+	ApplyMovementSpeed();
+	if (!FMath::IsNearlyEqual(OldHealth, CurrentHealth))
+		OnHealthChanged.Broadcast(OldHealth, CurrentHealth, GetOwner());
+	if (!FMath::IsNearlyEqual(OldMana, CurrentMana))
+		OnManaChanged.Broadcast(OldMana, CurrentMana);
+}
+
+void UAttributeComponent::ClearAuthoritativeCombatSnapshot()
+{
+	bAuthoritativeCombatStateActive = false;
+}
+
+void UAttributeComponent::SetEquipmentBonusesInternal(
+	float HealthBonus, float ManaBonus, float AttackBonus, float DefenseBonus, float MoveSpeedBonus)
 {
 	EquipmentHealthBonus = HealthBonus;
 	EquipmentManaBonus = ManaBonus;
@@ -201,6 +315,11 @@ void UAttributeComponent::SetEquipmentBonuses(float HealthBonus, float ManaBonus
 
 void UAttributeComponent::ReviveFull()
 {
+	if (bAuthoritativeCombatStateActive)
+	{
+		UE_LOG(LogTemp, Warning, TEXT("[MMO] Local revive cannot overwrite authoritative combat state."));
+		return;
+	}
 	bDead = false;
 	const float OldHealth = CurrentHealth;
 	CurrentHealth = GetMaxHealthValue();

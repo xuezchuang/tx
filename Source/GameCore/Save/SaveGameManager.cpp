@@ -7,10 +7,31 @@
 #include "Quest/QuestComponent.h"
 #include "Save/RPGSaveGame.h"
 
+namespace
+{
+	bool HasAuthoritativeMMOState(const AActor* PlayerActor)
+	{
+		if (!PlayerActor) return false;
+		const UAttributeComponent* Attributes = PlayerActor->FindComponentByClass<UAttributeComponent>();
+		const UInventoryComponent* Inventory = PlayerActor->FindComponentByClass<UInventoryComponent>();
+		const UEquipmentComponent* Equipment = PlayerActor->FindComponentByClass<UEquipmentComponent>();
+		const UQuestComponent* Quests = PlayerActor->FindComponentByClass<UQuestComponent>();
+		return (Attributes && Attributes->IsAuthoritativeProgressionActive())
+			|| (Inventory && Inventory->IsAuthoritativeInventoryActive())
+			|| (Equipment && Equipment->IsAuthoritativeEquipmentActive())
+			|| (Quests && Quests->IsAuthoritativeQuestJournalActive());
+	}
+}
+
 bool USaveGameManager::SavePlayer(AActor* PlayerActor)
 {
 	if (!PlayerActor)
 	{
+		return false;
+	}
+	if (HasAuthoritativeMMOState(PlayerActor))
+	{
+		UE_LOG(LogTemp, Warning, TEXT("[MMO] Local SaveGame is disabled for an authoritative online character."));
 		return false;
 	}
 
@@ -30,6 +51,11 @@ bool USaveGameManager::LoadPlayer(AActor* PlayerActor)
 {
 	if (!PlayerActor || !HasSave())
 	{
+		return false;
+	}
+	if (HasAuthoritativeMMOState(PlayerActor))
+	{
+		UE_LOG(LogTemp, Warning, TEXT("[MMO] Local SaveGame cannot overwrite an authoritative online character."));
 		return false;
 	}
 
@@ -105,6 +131,11 @@ void USaveGameManager::ApplySaveData(AActor* PlayerActor, const FPlayerSaveData&
 {
 	if (!PlayerActor)
 	{
+		return;
+	}
+	if (HasAuthoritativeMMOState(PlayerActor))
+	{
+		UE_LOG(LogTemp, Warning, TEXT("[MMO] Ignored local save data for an authoritative online character."));
 		return;
 	}
 
