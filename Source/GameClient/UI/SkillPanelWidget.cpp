@@ -1,14 +1,8 @@
 #include "UI/SkillPanelWidget.h"
 
 #include "Blueprint/WidgetTree.h"
-#include "Components/Border.h"
-#include "Components/Button.h"
-#include "Components/CanvasPanel.h"
-#include "Components/CanvasPanelSlot.h"
-#include "Components/HorizontalBox.h"
-#include "Components/HorizontalBoxSlot.h"
-#include "Components/Image.h"
-#include "Components/ScrollBox.h"
+#include "Character/PlayerCharacter.h"
+#include "Components/OverlaySlot.h"
 #include "Components/SizeBox.h"
 #include "Components/TextBlock.h"
 #include "Components/VerticalBox.h"
@@ -19,17 +13,22 @@
 #include "Input/Events.h"
 #include "Input/Reply.h"
 #include "InputCoreTypes.h"
+#include "Skill/SkillComponent.h"
+#include "UI/DialogSideNavWidget.h"
+#include "UI/SkillCatalogWidget.h"
+#include "UI/SkillDetailWidget.h"
+#include "UI/SkillListEntryWidget.h"
+#include "UI/SkillListWidget.h"
+#include "UI/SkillSchoolTabWidget.h"
+#include "UI/WindowChromeWidget.h"
+#include "UObject/ConstructorHelpers.h"
+#include "UObject/SoftObjectPath.h"
 
 namespace
 {
-const FVector2D PanelPosition(32.0f, 48.0f);
-const FVector2D PanelSize(430.0f, 560.0f);
-const FLinearColor PanelColor(0.025f, 0.055f, 0.075f, 0.92f);
-const FLinearColor HeaderColor(0.08f, 0.12f, 0.24f, 0.96f);
-const FLinearColor RowColor(0.12f, 0.17f, 0.20f, 0.42f);
-const FLinearColor RowLockedColor(0.035f, 0.055f, 0.065f, 0.30f);
-const FLinearColor AccentBlue(0.15f, 0.58f, 0.95f, 1.0f);
-const FLinearColor AccentOrange(1.0f, 0.48f, 0.08f, 1.0f);
+const FLinearColor TooltipTitleColor(0.92f, 0.34f, 1.0f, 1.0f);
+const FLinearColor TooltipAlertColor(1.0f, 0.08f, 0.06f, 1.0f);
+const FLinearColor TooltipBodyColor(0.96f, 0.96f, 0.94f, 1.0f);
 
 FText SkillText(const FString& Text)
 {
@@ -61,9 +60,11 @@ FSkillPanelEntryData MakeSkillEntry(
 	const FString& RequirementText,
 	int32 Level,
 	bool bUnlocked,
-	bool bPassive = false)
+	bool bPassive = false,
+	int64 NumericSkillId = 0)
 {
 	FSkillPanelEntryData Entry;
+	Entry.NumericSkillId = NumericSkillId;
 	Entry.SkillId = SkillId;
 	Entry.DisplayName = DisplayName;
 	Entry.RankText = RankText;
@@ -79,7 +80,14 @@ FSkillPanelEntryData MakeSkillEntry(
 	return Entry;
 }
 
-void AddTooltipLine(UWidgetTree* Tree, UVerticalBox* Box, const FString& Text, int32 Size, const FLinearColor& Color)
+void AddTooltipLine(
+	UWidgetTree* Tree,
+	UVerticalBox* Box,
+	const FString& Text,
+	const int32 Size,
+	const FLinearColor& Color,
+	const float WrapTextAt,
+	const float BottomPadding = 0.0f)
 {
 	if (!Tree || !Box || Text.IsEmpty())
 	{
@@ -89,14 +97,54 @@ void AddTooltipLine(UWidgetTree* Tree, UVerticalBox* Box, const FString& Text, i
 	UTextBlock* Line = Tree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass());
 	Line->SetText(SkillText(Text));
 	Line->SetAutoWrapText(true);
-	Line->SetWrapTextAt(310.0f);
+	Line->SetWrapTextAt(WrapTextAt);
+	Line->SetShadowOffset(FVector2D(1.0f, 1.0f));
+	Line->SetShadowColorAndOpacity(FLinearColor(0.0f, 0.0f, 0.0f, 0.9f));
 	SetTextStyle(Line, Size, Color);
+	FSlateFontInfo Font = Line->GetFont();
+	Font.TypefaceFontName = Size >= 15 ? TEXT("Bold") : TEXT("Regular");
+	Line->SetFont(Font);
 	Box->AddChildToVerticalBox(Line);
 	if (UVerticalBoxSlot* LineSlot = Cast<UVerticalBoxSlot>(Line->Slot))
 	{
-		LineSlot->SetPadding(FMargin(0.0f, 0.0f, 0.0f, 6.0f));
+		LineSlot->SetPadding(FMargin(0.0f, 0.0f, 0.0f, BottomPadding));
+		LineSlot->SetHorizontalAlignment(HAlign_Fill);
+		LineSlot->SetVerticalAlignment(VAlign_Top);
 	}
 }
+}
+
+USkillPanelWidget::USkillPanelWidget(const FObjectInitializer& ObjectInitializer)
+	: Super(ObjectInitializer)
+{
+	static ConstructorHelpers::FClassFinder<UUserWidget> TooltipClassFinder(
+		TEXT("/Game/GameClient/UI/Common/Tooltips/WBP_RPGTooltip"));
+	TooltipWidgetClass = TooltipClassFinder.Class;
+}
+
+void USkillPanelWidget::NativePreConstruct()
+{
+	Super::NativePreConstruct();
+
+	const bool bUseReferencePreview = IsDesignTime();
+	const auto SetFooterValue = [this, bUseReferencePreview](
+		const FName WidgetName,
+		const TCHAR* PreviewValue)
+	{
+		if (UTextBlock* ValueText = Cast<UTextBlock>(GetWidgetFromName(WidgetName)))
+		{
+			ValueText->SetText(FText::FromString(
+				bUseReferencePreview ? PreviewValue : TEXT("--")));
+		}
+	};
+
+	SetFooterValue(TEXT("SkillPointText"), TEXT("181626"));
+	SetFooterValue(TEXT("GoldAmountText"), TEXT("0"));
+	SetFooterValue(TEXT("SilverAmountText"), TEXT("0"));
+	SetFooterValue(TEXT("RoseAmountText"), TEXT("1"));
+	SetFooterValue(TEXT("BoundGoldAmountText"), TEXT("10"));
+	SetFooterValue(TEXT("BoundSilverAmountText"), TEXT("65"));
+	SetFooterValue(TEXT("BoundRoseAmountText"), TEXT("3"));
 }
 
 void USkillPanelWidget::NativeConstruct()
@@ -104,24 +152,42 @@ void USkillPanelWidget::NativeConstruct()
 	Super::NativeConstruct();
 
 	SetIsFocusable(true);
-	OpenCategory(1);
+	InitializeChildWidgets();
+	if (USkillComponent* Skills = GetOwningSkillComponent())
+	{
+		Skills->OnAuthoritativeSkillStateChanged.RemoveDynamic(
+			this, &USkillPanelWidget::OnAuthoritativeSkillStateChanged);
+		Skills->OnAuthoritativeSkillStateChanged.AddDynamic(
+			this, &USkillPanelWidget::OnAuthoritativeSkillStateChanged);
+	}
+	BuildCategoryData();
+	if (Categories.IsEmpty())
+	{
+		UE_LOG(LogTemp, Error, TEXT("Skill panel has no category data to display"));
+		return;
+	}
+	OpenCategory(FMath::Clamp(ActiveCategoryIndex, 0, Categories.Num() - 1));
 }
 
-TSharedRef<SWidget> USkillPanelWidget::RebuildWidget()
+void USkillPanelWidget::NativeDestruct()
 {
-	if (!bWidgetTreeBuilt)
+	if (WindowChrome)
 	{
-		BuildCategoryData();
-		BuildWidgetTree();
-		bWidgetTreeBuilt = true;
+		WindowChrome->OnCloseRequested.RemoveDynamic(
+			this, &USkillPanelWidget::OnCloseClicked);
 	}
 
-	return Super::RebuildWidget();
+	if (USkillComponent* Skills = GetOwningSkillComponent())
+	{
+		Skills->OnAuthoritativeSkillStateChanged.RemoveDynamic(
+			this, &USkillPanelWidget::OnAuthoritativeSkillStateChanged);
+	}
+	Super::NativeDestruct();
 }
 
 FReply USkillPanelWidget::NativeOnKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent)
 {
-	if (InKeyEvent.GetKey() == EKeys::P || InKeyEvent.GetKey() == EKeys::Escape)
+	if (InKeyEvent.GetKey() == EKeys::Escape)
 	{
 		OnCloseClicked();
 		return FReply::Handled();
@@ -138,6 +204,7 @@ void USkillPanelWidget::OpenCategory(int32 CategoryIndex)
 	}
 
 	ActiveCategoryIndex = CategoryIndex;
+	SelectedSkillIndex = 0;
 	RefreshCategoryButtons();
 	RefreshSkillList();
 }
@@ -145,6 +212,99 @@ void USkillPanelWidget::OpenCategory(int32 CategoryIndex)
 void USkillPanelWidget::BuildCategoryData()
 {
 	Categories.Reset();
+	const UWorld* World = GetWorld();
+	const UGameInstance* GameInstance = World ? World->GetGameInstance() : nullptr;
+	const UConfigManager* ConfigManager = GameInstance
+		? GameInstance->GetSubsystem<UConfigManager>() : nullptr;
+	const USkillComponent* SkillComponent = GetOwningSkillComponent();
+	const bool bHasAuthoritativeSkillBook = SkillComponent
+		&& SkillComponent->IsAuthoritativeSkillBookActive();
+	if (ConfigManager && !ConfigManager->GetYijianSkillCatalog().IsEmpty())
+	{
+		const TArray<FString> SchoolIds = {
+			TEXT("TianhuiYunwujian"), TEXT("Yujianshu"), TEXT("XianxinYijianjue")};
+		for (const FString& SchoolId : SchoolIds)
+		{
+			const TArray<FYijianSkillDefinition> Skills =
+				ConfigManager->GetYijianSkillsBySchool(SchoolId);
+			if (Skills.IsEmpty()) continue;
+			FSkillPanelCategoryData Category;
+			Category.CategoryName = Skills[0].SchoolName;
+			Category.IconSkillId = Skills.Last().SkillId;
+			for (const FYijianSkillDefinition& Skill : Skills)
+			{
+				FMMOClientLearnedSkill LearnedSkill;
+				const bool bLearned = !bHasAuthoritativeSkillBook
+					|| SkillComponent->FindLearnedSkill(Skill.NumericSkillId, LearnedSkill);
+				const FYijianSkillLevelConfig* ReferenceLevel =
+					Skill.GetReferenceLevelDefinition();
+				const int32 DisplayLevel = bHasAuthoritativeSkillBook
+					? (bLearned ? LearnedSkill.Level : 0)
+					: (ReferenceLevel ? ReferenceLevel->Level : 0);
+				const FYijianSkillLevelConfig* Level = bHasAuthoritativeSkillBook && bLearned
+					? Skill.FindLevel(LearnedSkill.Level) : ReferenceLevel;
+				if (!Level && bLearned)
+				{
+					// A newly learned level may arrive before its data row. Keep the
+					// reference snapshot visible while retaining the authoritative level.
+					Level = ReferenceLevel;
+				}
+				FString Stats;
+				FString Details;
+				if (Level)
+				{
+					const FString CastText = Level->CastTimeMs == 0
+						? TEXT("瞬间施放")
+						: FString::Printf(TEXT("%.1f 秒"), Level->CastTimeMs / 1000.0f);
+					Stats = FString::Printf(
+						TEXT("技力：%d        射程：%.0f\n聚气：%s    回气：%.2f 秒\n调息：%.2f 秒    威力：%.0f%%"),
+						Level->SkillEnergyCost, Level->RangeUnits, *CastText,
+						Level->CooldownMs / 1000.0f, Level->GlobalCooldownMs / 1000.0f,
+						Level->PowerPercent);
+					for (const FYijianSkillEffectConfig& Effect : Level->Effects)
+					{
+						if (!Effect.Notes.IsEmpty())
+						{
+							if (!Details.IsEmpty()) Details += TEXT("\n");
+							Details += Effect.Notes;
+						}
+					}
+				}
+				const FString Requirement = Skill.RequiredWeaponTag.IsEmpty()
+					? FString()
+					: FString::Printf(TEXT("需要装备[%s]才能施展。"),
+						Skill.RequiredWeaponTag == TEXT("weapon.sword_box") ? TEXT("剑匣") : TEXT("剑"));
+				FString RankText = bHasAuthoritativeSkillBook
+					? (bLearned
+						? FString::Printf(TEXT("已领悟 · 等级 %d"), LearnedSkill.Level)
+						: TEXT("尚未领悟"))
+					: FString::Printf(TEXT("开发预览 · 等级 %d"), DisplayLevel);
+				if (!Skill.ReferenceLevelConfirmed)
+				{
+					RankText += TEXT("（截图资料等级待确认）");
+				}
+				Category.Skills.Add(MakeSkillEntry(
+					Skill.SkillId,
+					Skill.DisplayName,
+					RankText,
+					Skill.ImplementationState,
+					Stats,
+					Skill.Description,
+					Details,
+					Requirement,
+					DisplayLevel,
+					bLearned,
+					Skill.IsPassive(),
+					Skill.NumericSkillId));
+			}
+			Categories.Add(MoveTemp(Category));
+		}
+		if (!Categories.IsEmpty())
+		{
+			return;
+		}
+		Categories.Reset();
+	}
 
 	FSkillPanelCategoryData SwordDance;
 	SwordDance.CategoryName = TEXT("天回云舞剑");
@@ -327,322 +487,303 @@ void USkillPanelWidget::BuildCategoryData()
 	Categories.Add(HeartSword);
 }
 
-void USkillPanelWidget::BuildWidgetTree()
+void USkillPanelWidget::InitializeChildWidgets()
 {
-	if (!WidgetTree)
+	if (SkillCatalogPane)
 	{
-		WidgetTree = NewObject<UWidgetTree>(this, TEXT("WidgetTree"), RF_Transient);
+		SchoolTabListBox = SkillCatalogPane->GetSchoolTabListBox();
+		SkillList = SkillCatalogPane->GetSkillList();
+		SpecialSkillEntry = SkillCatalogPane->GetSpecialSkillEntry();
 	}
 
-	if (!WidgetTree)
+	if (WindowChrome)
 	{
-		UE_LOG(LogTemp, Error, TEXT("[RPG] Skill panel has no WidgetTree"));
+		WindowChrome->OnCloseRequested.AddUniqueDynamic(
+			this, &USkillPanelWidget::OnCloseClicked);
+	}
+
+	if (DialogSideNav)
+	{
+		DialogSideNav->OnSelectionChanged.AddUniqueDynamic(
+			this, &USkillPanelWidget::OnDialogTabSelected);
+	}
+
+	if (SkillList)
+	{
+		SkillList->OnSkillSelected.AddUniqueDynamic(
+			this, &USkillPanelWidget::OnSkillSelected);
+		SkillList->OnBindRequested.AddUniqueDynamic(
+			this, &USkillPanelWidget::OnSkillBindRequested);
+	}
+
+	if (SpecialSkillEntry)
+	{
+		SpecialSkillEntry->OnSkillSelected.AddUniqueDynamic(
+			this, &USkillPanelWidget::OnSkillSelected);
+		SpecialSkillEntry->OnBindRequested.AddUniqueDynamic(
+			this, &USkillPanelWidget::OnSkillBindRequested);
+	}
+
+	ConfigureDialogNavigation();
+}
+
+void USkillPanelWidget::ConfigureDialogNavigation()
+{
+	if (!DialogSideNav)
+	{
 		return;
 	}
 
-	UCanvasPanel* RootCanvas = WidgetTree->ConstructWidget<UCanvasPanel>(UCanvasPanel::StaticClass(), TEXT("SkillPanelRoot"));
-	WidgetTree->RootWidget = RootCanvas;
-
-	UCanvasPanel* PanelCanvas = WidgetTree->ConstructWidget<UCanvasPanel>(UCanvasPanel::StaticClass(), TEXT("SkillPanelCanvas"));
-	RootCanvas->AddChild(PanelCanvas);
-	if (UCanvasPanelSlot* PanelSlot = Cast<UCanvasPanelSlot>(PanelCanvas->Slot))
-	{
-		PanelSlot->SetAnchors(FAnchors(0.0f, 0.0f));
-		PanelSlot->SetAlignment(FVector2D(0.0f, 0.0f));
-		PanelSlot->SetPosition(PanelPosition);
-		PanelSlot->SetSize(PanelSize);
-	}
-
-	PanelFrameImage = WidgetTree->ConstructWidget<UImage>(UImage::StaticClass(), TEXT("SkillPanelFrameImage"));
-	if (UTexture2D* PanelFrameTexture = LoadPanelFrameTexture())
-	{
-		PanelFrameImage->SetBrushFromTexture(PanelFrameTexture, true);
-	}
-	else
-	{
-		PanelFrameImage->SetColorAndOpacity(PanelColor);
-	}
-	PanelCanvas->AddChild(PanelFrameImage);
-	if (UCanvasPanelSlot* FrameSlot = Cast<UCanvasPanelSlot>(PanelFrameImage->Slot))
-	{
-		FrameSlot->SetPosition(FVector2D::ZeroVector);
-		FrameSlot->SetSize(PanelSize);
-	}
-
-	UTextBlock* TitleText = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("SkillPanelTitle"));
-	TitleText->SetText(SkillText(TEXT("技能")));
-	SetTextStyle(TitleText, 25, FLinearColor(0.78f, 0.88f, 1.0f, 1.0f));
-	TitleText->SetShadowOffset(FVector2D(1.2f, 1.2f));
-	TitleText->SetShadowColorAndOpacity(FLinearColor(0.0f, 0.0f, 0.0f, 0.85f));
-	PanelCanvas->AddChild(TitleText);
-	if (UCanvasPanelSlot* TitleSlot = Cast<UCanvasPanelSlot>(TitleText->Slot))
-	{
-		TitleSlot->SetPosition(FVector2D(38.0f, 14.0f));
-		TitleSlot->SetSize(FVector2D(150.0f, 34.0f));
-	}
-
-	UButton* CloseButton = WidgetTree->ConstructWidget<UButton>(UButton::StaticClass(), TEXT("SkillPanelClose"));
-	CloseButton->SetBackgroundColor(FLinearColor(1.0f, 1.0f, 1.0f, 0.02f));
-	CloseButton->OnClicked.AddDynamic(this, &USkillPanelWidget::OnCloseClicked);
-	PanelCanvas->AddChild(CloseButton);
-	if (UCanvasPanelSlot* CloseSlot = Cast<UCanvasPanelSlot>(CloseButton->Slot))
-	{
-		CloseSlot->SetPosition(FVector2D(382.0f, 12.0f));
-		CloseSlot->SetSize(FVector2D(38.0f, 38.0f));
-	}
-
-	CategoryBox = WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("SkillCategoryBox"));
-	PanelCanvas->AddChild(CategoryBox);
-	if (UCanvasPanelSlot* CategorySlot = Cast<UCanvasPanelSlot>(CategoryBox->Slot))
-	{
-		CategorySlot->SetPosition(FVector2D(27.0f, 84.0f));
-		CategorySlot->SetSize(FVector2D(82.0f, 285.0f));
-	}
-
-	UBorder* CategoryHeader = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("SkillCategoryHeader"));
-	CategoryHeader->SetBrushColor(FLinearColor(0.04f, 0.08f, 0.11f, 0.34f));
-	PanelCanvas->AddChild(CategoryHeader);
-	if (UCanvasPanelSlot* CategoryHeaderSlot = Cast<UCanvasPanelSlot>(CategoryHeader->Slot))
-	{
-		CategoryHeaderSlot->SetPosition(FVector2D(124.0f, 52.0f));
-		CategoryHeaderSlot->SetSize(FVector2D(270.0f, 32.0f));
-	}
-
-	CategoryTitleText = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("SkillCategoryTitle"));
-	SetTextStyle(CategoryTitleText, 19, FLinearColor(0.84f, 0.92f, 1.0f, 1.0f));
-	CategoryTitleText->SetShadowOffset(FVector2D(1.0f, 1.0f));
-	CategoryTitleText->SetShadowColorAndOpacity(FLinearColor(0.0f, 0.0f, 0.0f, 0.8f));
-	CategoryHeader->SetContent(CategoryTitleText);
-
-	UScrollBox* SkillScroll = WidgetTree->ConstructWidget<UScrollBox>(UScrollBox::StaticClass(), TEXT("SkillScroll"));
-	PanelCanvas->AddChild(SkillScroll);
-	if (UCanvasPanelSlot* ScrollSlot = Cast<UCanvasPanelSlot>(SkillScroll->Slot))
-	{
-		ScrollSlot->SetPosition(FVector2D(124.0f, 90.0f));
-		ScrollSlot->SetSize(FVector2D(275.0f, 394.0f));
-	}
-
-	SkillListBox = WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("SkillListBox"));
-	SkillScroll->AddChild(SkillListBox);
-
-	UHorizontalBox* FooterBox = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass(), TEXT("SkillFooter"));
-	PanelCanvas->AddChild(FooterBox);
-	if (UCanvasPanelSlot* FooterSlot = Cast<UCanvasPanelSlot>(FooterBox->Slot))
-	{
-		FooterSlot->SetPosition(FVector2D(30.0f, 498.0f));
-		FooterSlot->SetSize(FVector2D(365.0f, 34.0f));
-	}
-
-	UTextBlock* SkillPointLabel = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("SkillPointLabel"));
-	SkillPointLabel->SetText(SkillText(TEXT("技能点")));
-	SetTextStyle(SkillPointLabel, 16, FLinearColor::White);
-	FooterBox->AddChildToHorizontalBox(SkillPointLabel);
-
-	SkillPointText = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("SkillPointText"));
-	SkillPointText->SetText(SkillText(TEXT("  2")));
-	SetTextStyle(SkillPointText, 16, FLinearColor(0.35f, 1.0f, 0.72f, 1.0f));
-	FooterBox->AddChildToHorizontalBox(SkillPointText);
+	const TArray<FDialogSideTabData> Tabs = {
+		{TEXT("Faction"), FText::FromString(TEXT("门派")), true},
+		{TEXT("Command"), FText::FromString(TEXT("指令")), false},
+	};
+	DialogSideNav->SetTabs(Tabs, TEXT("Faction"));
 }
 
 void USkillPanelWidget::RefreshCategoryButtons()
 {
-	if (!CategoryBox)
+	SchoolTabs.Reset();
+	if (!SchoolTabListBox)
 	{
 		return;
 	}
 
-	CategoryBox->ClearChildren();
+	SchoolTabListBox->ClearChildren();
+	const TSubclassOf<USkillSchoolTabWidget> SchoolTabClass =
+		ResolveSchoolTabClass();
+	if (!SchoolTabClass)
+	{
+		UE_LOG(LogTemp, Error, TEXT("[RPG] Missing WBP_SkillSchoolTab"));
+		return;
+	}
+
 	for (int32 Index = 0; Index < Categories.Num(); ++Index)
 	{
-		AddCategoryButton(Index);
+		const FSkillPanelCategoryData& Category = Categories[Index];
+		USkillSchoolTabWidget* SchoolTab = CreateWidget<USkillSchoolTabWidget>(
+			GetOwningPlayer(), SchoolTabClass);
+		if (!SchoolTab)
+		{
+			continue;
+		}
+		SchoolTab->SetCategoryData(
+			Index,
+			FText::FromString(Category.CategoryName),
+			LoadSkillIcon(Category.IconSkillId),
+			Index == ActiveCategoryIndex);
+		SchoolTab->OnSchoolSelected.AddUniqueDynamic(
+			this, &USkillPanelWidget::OnSchoolSelected);
+		if (UVerticalBoxSlot* ItemSlot = SchoolTabListBox->AddChildToVerticalBox(SchoolTab))
+		{
+			ItemSlot->SetPadding(FMargin(0.0f, 0.0f, 0.0f, 2.0f));
+			ItemSlot->SetHorizontalAlignment(HAlign_Fill);
+		}
+		SchoolTabs.Add(SchoolTab);
 	}
 }
 
 void USkillPanelWidget::RefreshSkillList()
 {
-	if (!SkillListBox || !CategoryTitleText || !Categories.IsValidIndex(ActiveCategoryIndex))
+	if (!Categories.IsValidIndex(ActiveCategoryIndex))
 	{
 		return;
 	}
 
 	const FSkillPanelCategoryData& Category = Categories[ActiveCategoryIndex];
-	CategoryTitleText->SetText(SkillText(Category.CategoryName));
-
-	SkillListBox->ClearChildren();
-	for (const FSkillPanelEntryData& SkillEntry : Category.Skills)
+	SelectedSkillIndex = FMath::Clamp(
+		SelectedSkillIndex, 0, FMath::Max(0, Category.Skills.Num() - 1));
+	const FString SelectedSkillId = Category.Skills.IsValidIndex(SelectedSkillIndex)
+		? Category.Skills[SelectedSkillIndex].SkillId : FString();
+	const int32 RegularSkillCount = FMath::Max(0, Category.Skills.Num() - 1);
+	TArray<FSkillPanelEntryData> RegularSkills;
+	TArray<UTexture2D*> RegularIcons;
+	RegularSkills.Reserve(RegularSkillCount);
+	RegularIcons.Reserve(RegularSkillCount);
+	for (int32 Index = 0; Index < RegularSkillCount; ++Index)
 	{
-		AddSkillRow(SkillEntry);
+		FSkillPanelEntryData DisplayEntry = Category.Skills[Index];
+		DisplayEntry.DisplayName = GetConfiguredSkillName(DisplayEntry);
+		RegularSkills.Add(DisplayEntry);
+		RegularIcons.Add(LoadSkillIcon(DisplayEntry.SkillId));
 	}
+
+	if (SkillList)
+	{
+		SkillList->SetSkills(RegularSkills, RegularIcons, SelectedSkillId);
+		const TArray<TObjectPtr<USkillListEntryWidget>>& EntryWidgets =
+			SkillList->GetEntryWidgets();
+		for (int32 Index = 0; Index < EntryWidgets.Num()
+			&& Index < RegularSkills.Num(); ++Index)
+		{
+			if (EntryWidgets[Index])
+			{
+				EntryWidgets[Index]->SetToolTip(
+					BuildSkillTooltip(RegularSkills[Index]));
+			}
+		}
+	}
+
+	if (SpecialSkillEntry)
+	{
+		if (Category.Skills.IsEmpty())
+		{
+			SpecialSkillEntry->SetVisibility(ESlateVisibility::Collapsed);
+		}
+		else
+		{
+			FSkillPanelEntryData SpecialEntry = Category.Skills.Last();
+			SpecialEntry.DisplayName = GetConfiguredSkillName(SpecialEntry);
+			SpecialSkillEntry->SetVisibility(ESlateVisibility::Visible);
+			SpecialSkillEntry->SetEntryData(
+				SpecialEntry,
+				LoadSkillIcon(SpecialEntry.SkillId),
+				SpecialEntry.SkillId == SelectedSkillId);
+			SpecialSkillEntry->SetToolTip(BuildSkillTooltip(SpecialEntry));
+		}
+	}
+
+	if (SkillPointText)
+	{
+		// Skill points are not part of the authoritative client snapshot yet.
+		// Keep the layout visible without presenting a fabricated runtime value.
+		SkillPointText->SetText(FText::FromString(TEXT("--")));
+	}
+	RefreshSkillSelection();
 }
 
-void USkillPanelWidget::AddCategoryButton(int32 CategoryIndex)
+void USkillPanelWidget::RefreshSkillSelection()
 {
-	if (!CategoryBox || !Categories.IsValidIndex(CategoryIndex))
+	if (!Categories.IsValidIndex(ActiveCategoryIndex))
 	{
 		return;
 	}
 
-	const FSkillPanelCategoryData& Category = Categories[CategoryIndex];
-	UButton* CategoryButton = WidgetTree->ConstructWidget<UButton>(UButton::StaticClass());
-	CategoryButton->SetBackgroundColor(CategoryIndex == ActiveCategoryIndex ? FLinearColor(0.12f, 0.30f, 0.42f, 0.84f) : FLinearColor(0.03f, 0.06f, 0.08f, 0.52f));
-
-	if (CategoryIndex == 0)
-	{
-		CategoryButton->OnClicked.AddDynamic(this, &USkillPanelWidget::OnCategoryOneClicked);
-	}
-	else if (CategoryIndex == 1)
-	{
-		CategoryButton->OnClicked.AddDynamic(this, &USkillPanelWidget::OnCategoryTwoClicked);
-	}
-	else if (CategoryIndex == 2)
-	{
-		CategoryButton->OnClicked.AddDynamic(this, &USkillPanelWidget::OnCategoryThreeClicked);
-	}
-
-	CategoryBox->AddChildToVerticalBox(CategoryButton);
-	if (UVerticalBoxSlot* ButtonSlot = Cast<UVerticalBoxSlot>(CategoryButton->Slot))
-	{
-		ButtonSlot->SetPadding(FMargin(0.0f, 0.0f, 0.0f, 7.0f));
-	}
-
-	UVerticalBox* CategoryContent = WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass());
-	CategoryButton->AddChild(CategoryContent);
-
-	USizeBox* IconSize = WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass());
-	IconSize->SetWidthOverride(58.0f);
-	IconSize->SetHeightOverride(58.0f);
-	CategoryContent->AddChildToVerticalBox(IconSize);
-
-	UImage* IconImage = WidgetTree->ConstructWidget<UImage>(UImage::StaticClass());
-	if (UTexture2D* IconTexture = LoadSkillIcon(Category.IconSkillId))
-	{
-		IconImage->SetBrushFromTexture(IconTexture, true);
-	}
-	IconSize->AddChild(IconImage);
-
-	UTextBlock* CategoryText = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass());
-	CategoryText->SetText(SkillText(Category.CategoryName));
-	SetTextStyle(CategoryText, 12, FLinearColor::White);
-	CategoryText->SetAutoWrapText(true);
-	CategoryContent->AddChildToVerticalBox(CategoryText);
-}
-
-void USkillPanelWidget::AddSkillRow(const FSkillPanelEntryData& SkillEntry)
-{
-	if (!SkillListBox)
+	const FSkillPanelCategoryData& Category = Categories[ActiveCategoryIndex];
+	if (Category.Skills.IsEmpty())
 	{
 		return;
 	}
 
-	UBorder* RowBorder = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass());
-	RowBorder->SetBrushColor(SkillEntry.bUnlocked ? RowColor : RowLockedColor);
-	RowBorder->SetToolTip(BuildSkillTooltip(SkillEntry));
-	SkillListBox->AddChildToVerticalBox(RowBorder);
-	if (UVerticalBoxSlot* RowSlot = Cast<UVerticalBoxSlot>(RowBorder->Slot))
+	SelectedSkillIndex = FMath::Clamp(
+		SelectedSkillIndex, 0, Category.Skills.Num() - 1);
+	const FString SelectedSkillId = Category.Skills[SelectedSkillIndex].SkillId;
+	if (SkillList)
 	{
-		RowSlot->SetPadding(FMargin(0.0f, 0.0f, 0.0f, 6.0f));
+		SkillList->SetSelectedSkill(SelectedSkillId);
+	}
+	if (SpecialSkillEntry)
+	{
+		SpecialSkillEntry->SetSelected(
+			SpecialSkillEntry->GetSkillId() == SelectedSkillId);
 	}
 
-	UHorizontalBox* RowBox = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass());
-	RowBorder->SetContent(RowBox);
-
-	USizeBox* IconSize = WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass());
-	IconSize->SetWidthOverride(42.0f);
-	IconSize->SetHeightOverride(42.0f);
-	RowBox->AddChildToHorizontalBox(IconSize);
-	if (UHorizontalBoxSlot* IconSlot = Cast<UHorizontalBoxSlot>(IconSize->Slot))
+	if (SkillDetail)
 	{
-		IconSlot->SetPadding(FMargin(6.0f));
-		IconSlot->SetVerticalAlignment(VAlign_Center);
+		FSkillPanelEntryData DisplayEntry = Category.Skills[SelectedSkillIndex];
+		DisplayEntry.DisplayName = GetConfiguredSkillName(DisplayEntry);
+		SkillDetail->SetEntryData(DisplayEntry);
 	}
-
-	UImage* IconImage = WidgetTree->ConstructWidget<UImage>(UImage::StaticClass());
-	if (UTexture2D* IconTexture = LoadSkillIcon(SkillEntry.SkillId))
-	{
-		IconImage->SetBrushFromTexture(IconTexture, true);
-	}
-	IconImage->SetColorAndOpacity(SkillEntry.bUnlocked ? FLinearColor::White : FLinearColor(0.25f, 0.34f, 0.36f, 0.72f));
-	IconSize->AddChild(IconImage);
-
-	UVerticalBox* TextBox = WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass());
-	RowBox->AddChildToHorizontalBox(TextBox);
-	if (UHorizontalBoxSlot* TextSlot = Cast<UHorizontalBoxSlot>(TextBox->Slot))
-	{
-		TextSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
-		TextSlot->SetVerticalAlignment(VAlign_Center);
-		TextSlot->SetPadding(FMargin(0.0f, 4.0f));
-	}
-
-	UTextBlock* NameText = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass());
-	NameText->SetText(SkillText(GetConfiguredSkillName(SkillEntry)));
-	SetTextStyle(NameText, 17, SkillEntry.bUnlocked ? FLinearColor::White : FLinearColor(0.52f, 0.58f, 0.60f, 1.0f));
-	NameText->SetShadowOffset(FVector2D(1.0f, 1.0f));
-	NameText->SetShadowColorAndOpacity(FLinearColor(0.0f, 0.0f, 0.0f, 0.75f));
-	TextBox->AddChildToVerticalBox(NameText);
-
-	UTextBlock* DescriptionText = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass());
-	DescriptionText->SetText(SkillText(SkillEntry.SummaryText));
-	SetTextStyle(DescriptionText, 11, SkillEntry.bUnlocked ? AccentOrange : FLinearColor(0.38f, 0.43f, 0.45f, 1.0f));
-	TextBox->AddChildToVerticalBox(DescriptionText);
-
-	UTextBlock* LevelText = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass());
-	LevelText->SetText(SkillText(FString::Printf(TEXT("%d"), SkillEntry.Level)));
-	SetTextStyle(LevelText, 16, SkillEntry.bUnlocked ? FLinearColor::White : FLinearColor(0.55f, 0.55f, 0.55f, 1.0f));
-	RowBox->AddChildToHorizontalBox(LevelText);
-	if (UHorizontalBoxSlot* LevelSlot = Cast<UHorizontalBoxSlot>(LevelText->Slot))
-	{
-		LevelSlot->SetVerticalAlignment(VAlign_Center);
-		LevelSlot->SetPadding(FMargin(4.0f, 0.0f, 8.0f, 0.0f));
-	}
-
-	UButton* AddButton = WidgetTree->ConstructWidget<UButton>(UButton::StaticClass());
-	AddButton->SetIsEnabled(SkillEntry.bUnlocked);
-	AddButton->SetBackgroundColor(SkillEntry.bUnlocked ? FLinearColor(0.28f, 0.33f, 0.36f, 0.95f) : FLinearColor(0.12f, 0.12f, 0.12f, 0.75f));
-	RowBox->AddChildToHorizontalBox(AddButton);
-	if (UHorizontalBoxSlot* AddSlot = Cast<UHorizontalBoxSlot>(AddButton->Slot))
-	{
-		AddSlot->SetVerticalAlignment(VAlign_Center);
-		AddSlot->SetPadding(FMargin(0.0f, 0.0f, 8.0f, 0.0f));
-	}
-
-	UTextBlock* AddText = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass());
-	AddText->SetText(SkillText(TEXT("+")));
-	SetTextStyle(AddText, 18, FLinearColor::White);
-	AddButton->AddChild(AddText);
 }
 
 UWidget* USkillPanelWidget::BuildSkillTooltip(const FSkillPanelEntryData& SkillEntry)
 {
-	if (!WidgetTree)
+	if (!TooltipWidgetClass)
 	{
+		UE_LOG(LogTemp, Error, TEXT("[RPG] Missing WBP_RPGTooltip"));
 		return nullptr;
 	}
 
-	UBorder* TooltipBorder = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass());
-	TooltipBorder->SetBrushColor(FLinearColor(0.0f, 0.012f, 0.018f, 0.86f));
-	TooltipBorder->SetPadding(FMargin(12.0f, 10.0f));
+	UUserWidget* TooltipWidget = CreateWidget<UUserWidget>(
+		GetOwningPlayer(), TooltipWidgetClass);
+	USizeBox* TooltipSize = TooltipWidget
+		? Cast<USizeBox>(TooltipWidget->GetWidgetFromName(TEXT("TooltipSizeBox")))
+		: nullptr;
+	UVerticalBox* TooltipBox = TooltipWidget
+		? Cast<UVerticalBox>(TooltipWidget->GetWidgetFromName(TEXT("ContentBox")))
+		: nullptr;
+	if (!TooltipWidget || !TooltipWidget->WidgetTree || !TooltipSize || !TooltipBox)
+	{
+		UE_LOG(LogTemp, Error, TEXT("[RPG] WBP_RPGTooltip has an invalid widget tree"));
+		return nullptr;
+	}
 
-	USizeBox* TooltipSize = WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass());
-	TooltipSize->SetWidthOverride(342.0f);
-	TooltipBorder->SetContent(TooltipSize);
+	const float ResolvedWidth = FMath::Max(80.0f, TooltipWidth);
+	TooltipSize->SetWidthOverride(ResolvedWidth);
+	if (bAutoSizeTooltipHeight)
+	{
+		TooltipSize->ClearHeightOverride();
+	}
+	else
+	{
+		TooltipSize->SetHeightOverride(FMath::Max(24.0f, TooltipHeight));
+	}
 
-	UVerticalBox* TooltipBox = WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass());
-	TooltipSize->AddChild(TooltipBox);
+	if (UOverlaySlot* ContentSlot = Cast<UOverlaySlot>(TooltipBox->Slot))
+	{
+		ContentSlot->SetPadding(TooltipContentPadding);
+		ContentSlot->SetHorizontalAlignment(HAlign_Fill);
+		ContentSlot->SetVerticalAlignment(VAlign_Fill);
+	}
 
-	AddTooltipLine(WidgetTree, TooltipBox, GetConfiguredSkillName(SkillEntry), 18, AccentBlue);
-	AddTooltipLine(WidgetTree, TooltipBox, SkillEntry.RankText, 13, FLinearColor(0.72f, 0.76f, 0.78f, 1.0f));
-	AddTooltipLine(WidgetTree, TooltipBox, SkillEntry.StatsText, 13, FLinearColor::White);
-	AddTooltipLine(WidgetTree, TooltipBox, SkillEntry.MainDescription, 13, SkillEntry.bPassive ? FLinearColor(0.35f, 1.0f, 0.32f, 1.0f) : AccentOrange);
-	AddTooltipLine(WidgetTree, TooltipBox, SkillEntry.DetailDescription, 13, FLinearColor(0.68f, 0.70f, 0.70f, 1.0f));
-	AddTooltipLine(WidgetTree, TooltipBox, SkillEntry.RequirementText, 13, FLinearColor(0.0f, 0.90f, 0.25f, 1.0f));
-	AddTooltipLine(WidgetTree, TooltipBox, SkillEntry.HintText, 13, FLinearColor(0.92f, 0.92f, 0.58f, 1.0f));
-	return TooltipBorder;
-}
-
-UTexture2D* USkillPanelWidget::LoadPanelFrameTexture() const
-{
-	static const TCHAR* PanelFramePath = TEXT("/Game/Placeholder/UI/T_SkillPanelFrame.T_SkillPanelFrame");
-	return Cast<UTexture2D>(StaticLoadObject(UTexture2D::StaticClass(), nullptr, PanelFramePath));
+	TooltipBox->ClearChildren();
+	const float WrapTextAt = FMath::Max(
+		32.0f,
+		ResolvedWidth - TooltipContentPadding.Left - TooltipContentPadding.Right);
+	AddTooltipLine(
+		TooltipWidget->WidgetTree,
+		TooltipBox,
+		GetConfiguredSkillName(SkillEntry),
+		15,
+		TooltipTitleColor,
+		WrapTextAt,
+		3.0f);
+	AddTooltipLine(
+		TooltipWidget->WidgetTree,
+		TooltipBox,
+		SkillEntry.RankText,
+		10,
+		TooltipAlertColor,
+		WrapTextAt,
+		1.0f);
+	AddTooltipLine(
+		TooltipWidget->WidgetTree,
+		TooltipBox,
+		SkillEntry.StatsText,
+		10,
+		TooltipBodyColor,
+		WrapTextAt);
+	AddTooltipLine(
+		TooltipWidget->WidgetTree,
+		TooltipBox,
+		SkillEntry.MainDescription,
+		10,
+		SkillEntry.bPassive
+			? FLinearColor(0.35f, 1.0f, 0.32f, 1.0f)
+			: TooltipBodyColor,
+		WrapTextAt);
+	AddTooltipLine(
+		TooltipWidget->WidgetTree,
+		TooltipBox,
+		SkillEntry.DetailDescription,
+		10,
+		TooltipBodyColor,
+		WrapTextAt);
+	AddTooltipLine(
+		TooltipWidget->WidgetTree,
+		TooltipBox,
+		SkillEntry.RequirementText,
+		10,
+		TooltipAlertColor,
+		WrapTextAt);
+	AddTooltipLine(
+		TooltipWidget->WidgetTree,
+		TooltipBox,
+		SkillEntry.HintText,
+		10,
+		TooltipAlertColor,
+		WrapTextAt);
+	return TooltipWidget;
 }
 
 UTexture2D* USkillPanelWidget::LoadSkillIcon(const FString& SkillId) const
@@ -668,19 +809,133 @@ FString USkillPanelWidget::GetConfiguredSkillName(const FSkillPanelEntryData& Sk
 	return SkillConfig && !SkillConfig->DisplayName.IsEmpty() ? SkillConfig->DisplayName : SkillEntry.DisplayName;
 }
 
-void USkillPanelWidget::OnCategoryOneClicked()
+USkillComponent* USkillPanelWidget::GetOwningSkillComponent() const
 {
-	OpenCategory(0);
+	const APlayerCharacter* Player = Cast<APlayerCharacter>(GetOwningPlayerPawn());
+	return Player ? Player->GetSkillComponent() : nullptr;
 }
 
-void USkillPanelWidget::OnCategoryTwoClicked()
+TSubclassOf<USkillSchoolTabWidget> USkillPanelWidget::ResolveSchoolTabClass() const
 {
-	OpenCategory(1);
+	static const FSoftClassPath ClassPath(
+		TEXT("/Game/GameClient/UI/Skills/Widgets/"
+			"WBP_SkillSchoolTab.WBP_SkillSchoolTab_C"));
+	return Cast<UClass>(ClassPath.TryLoad());
 }
 
-void USkillPanelWidget::OnCategoryThreeClicked()
+void USkillPanelWidget::BindSkillToActionBar(const int64 NumericSkillId)
 {
-	OpenCategory(2);
+	if (NumericSkillId <= 0)
+	{
+		return;
+	}
+
+	USkillComponent* Skills = GetOwningSkillComponent();
+	if (!Skills)
+	{
+		return;
+	}
+
+	int32 FirstEmptySlot = INDEX_NONE;
+	for (int32 SlotIndex = 0; SlotIndex < 10; ++SlotIndex)
+	{
+		FMMOClientActionBarSlot ActionBarSlot;
+		if (!Skills->GetActionBarSlot(SlotIndex, ActionBarSlot) || ActionBarSlot.SkillId <= 0)
+		{
+			if (FirstEmptySlot == INDEX_NONE)
+			{
+				FirstEmptySlot = SlotIndex;
+			}
+			continue;
+		}
+		if (ActionBarSlot.SkillId == NumericSkillId)
+		{
+			return;
+		}
+	}
+
+	const int32 TargetSlot = FirstEmptySlot != INDEX_NONE
+		? FirstEmptySlot : FMath::Clamp(NextReplacementSlot, 0, 9);
+	if (Skills->BindSkillToActionBar(TargetSlot, NumericSkillId)
+		&& FirstEmptySlot == INDEX_NONE)
+	{
+		NextReplacementSlot = (TargetSlot + 1) % 10;
+	}
+}
+
+void USkillPanelWidget::OnAuthoritativeSkillStateChanged()
+{
+	const int32 PreviousCategory = ActiveCategoryIndex;
+	FString PreviousSkillId;
+	if (Categories.IsValidIndex(ActiveCategoryIndex)
+		&& Categories[ActiveCategoryIndex].Skills.IsValidIndex(SelectedSkillIndex))
+	{
+		PreviousSkillId =
+			Categories[ActiveCategoryIndex].Skills[SelectedSkillIndex].SkillId;
+	}
+
+	BuildCategoryData();
+	if (!Categories.IsEmpty())
+	{
+		ActiveCategoryIndex = FMath::Clamp(
+			PreviousCategory, 0, Categories.Num() - 1);
+		SelectedSkillIndex = 0;
+		if (!PreviousSkillId.IsEmpty())
+		{
+			const int32 PreservedIndex =
+				Categories[ActiveCategoryIndex].Skills.IndexOfByPredicate(
+					[&PreviousSkillId](const FSkillPanelEntryData& Entry)
+					{
+						return Entry.SkillId == PreviousSkillId;
+					});
+			if (PreservedIndex != INDEX_NONE)
+			{
+				SelectedSkillIndex = PreservedIndex;
+			}
+		}
+		RefreshCategoryButtons();
+		RefreshSkillList();
+	}
+}
+
+void USkillPanelWidget::OnSchoolSelected(const int32 CategoryIndex)
+{
+	OpenCategory(CategoryIndex);
+}
+
+void USkillPanelWidget::OnDialogTabSelected(const FName TabId)
+{
+	// Only the faction page currently has authoritative data. Other tabs remain
+	// visible in the reusable navigation model but disabled until their pages exist.
+	if (TabId == TEXT("Faction"))
+	{
+		RefreshCategoryButtons();
+		RefreshSkillList();
+	}
+}
+
+void USkillPanelWidget::OnSkillSelected(const FString SkillId)
+{
+	if (!Categories.IsValidIndex(ActiveCategoryIndex))
+	{
+		return;
+	}
+
+	const int32 FoundIndex = Categories[ActiveCategoryIndex].Skills.IndexOfByPredicate(
+		[&SkillId](const FSkillPanelEntryData& Entry)
+		{
+			return Entry.SkillId == SkillId;
+		});
+	if (FoundIndex != INDEX_NONE)
+	{
+		SelectedSkillIndex = FoundIndex;
+		RefreshSkillSelection();
+	}
+}
+
+void USkillPanelWidget::OnSkillBindRequested(const int64 NumericSkillId)
+{
+	BindSkillToActionBar(NumericSkillId);
 }
 
 void USkillPanelWidget::OnCloseClicked()

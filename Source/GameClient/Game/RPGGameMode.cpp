@@ -18,16 +18,13 @@ ARPGGameMode::ARPGGameMode()
 void ARPGGameMode::BeginPlay()
 {
 	Super::BeginPlay();
-	SpawnDemoActors();
+	SpawnLocalPreviewActors();
 }
 
-void ARPGGameMode::SpawnDemoActors()
+void ARPGGameMode::SpawnLocalPreviewActors()
 {
 	UWorld* World = GetWorld();
-	if (!World)
-	{
-		return;
-	}
+	if (!World || GetNetMode() != NM_Standalone) return;
 
 	bool bHasNPC = false;
 	for (TActorIterator<ANPCCharacter> It(World); It; ++It)
@@ -36,24 +33,44 @@ void ARPGGameMode::SpawnDemoActors()
 		break;
 	}
 
-	bool bHasMonster = false;
+	TSet<FString> ExistingMonsterIds;
 	for (TActorIterator<AMonsterCharacter> It(World); It; ++It)
 	{
-		bHasMonster = true;
-		break;
+		ExistingMonsterIds.Add(It->GetTargetConfigId_Implementation());
 	}
 
 	APawn* PlayerPawn = UGameplayStatics::GetPlayerPawn(this, 0);
-	const FVector Origin = PlayerPawn ? PlayerPawn->GetActorLocation() : FVector::ZeroVector;
-	const FRotator FacingPlayer = PlayerPawn ? (PlayerPawn->GetActorLocation() - (Origin + FVector(450.0f, 120.0f, 80.0f))).Rotation() : FRotator::ZeroRotator;
+	if (!PlayerPawn) return;
+	const FVector Forward = PlayerPawn->GetActorForwardVector();
+	const FVector Right = PlayerPawn->GetActorRightVector();
+	const FVector Origin = PlayerPawn->GetActorLocation();
 
 	if (!bHasNPC)
 	{
-		World->SpawnActor<ANPCCharacter>(ANPCCharacter::StaticClass(), Origin + FVector(450.0f, 120.0f, 80.0f), FacingPlayer);
+		const FVector NpcLocation = Origin + Forward * 450.0f + Right * 120.0f
+			+ FVector(0.0f, 0.0f, 80.0f);
+		World->SpawnActor<ANPCCharacter>(ANPCCharacter::StaticClass(), NpcLocation,
+			(Origin - NpcLocation).Rotation());
 	}
 
-	if (!bHasMonster)
+	const auto SpawnMonsterIfMissing = [World, Origin, Forward, Right, &ExistingMonsterIds](
+		const FString& MonsterId, const float ForwardOffset,
+		const float RightOffset, const float HeightOffset)
 	{
-		World->SpawnActor<AMonsterCharacter>(AMonsterCharacter::StaticClass(), Origin + FVector(850.0f, -160.0f, 80.0f), FRotator::ZeroRotator);
-	}
+		if (ExistingMonsterIds.Contains(MonsterId)) return;
+		const FVector SpawnLocation = Origin + Forward * ForwardOffset
+			+ Right * RightOffset + FVector(0.0f, 0.0f, HeightOffset);
+		if (AMonsterCharacter* Monster = World->SpawnActor<AMonsterCharacter>(
+			AMonsterCharacter::StaticClass(), SpawnLocation,
+			(Origin - SpawnLocation).Rotation()))
+		{
+			Monster->SetMonsterId(MonsterId);
+			ExistingMonsterIds.Add(MonsterId);
+		}
+	};
+
+	// Preserve the original quest loop, then add the imported preview monsters.
+	SpawnMonsterIfMissing(TEXT("monster_wolf_001"), 850.0f, -160.0f, 80.0f);
+	SpawnMonsterIfMissing(TEXT("monster_skeleton_001"), 650.0f, -420.0f, 60.0f);
+	SpawnMonsterIfMissing(TEXT("monster_slime_001"), 760.0f, 320.0f, 40.0f);
 }

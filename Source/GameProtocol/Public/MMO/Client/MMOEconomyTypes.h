@@ -324,6 +324,9 @@ struct GAMEPROTOCOL_API FMMOClientTradeIntent
 {
 	GENERATED_BODY()
 
+	UPROPERTY(BlueprintReadOnly, Category = "MMO|Intent")
+	int64 ClientOperationId = 0;
+
 	UPROPERTY(BlueprintReadOnly, Category = "MMO|Trade")
 	EMMOClientTradeAction Action = EMMOClientTradeAction::Invite;
 
@@ -350,6 +353,9 @@ USTRUCT(BlueprintType)
 struct GAMEPROTOCOL_API FMMOClientMailIntent
 {
 	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadOnly, Category = "MMO|Intent")
+	int64 ClientOperationId = 0;
 
 	UPROPERTY(BlueprintReadOnly, Category = "MMO|Mail")
 	EMMOClientMailAction Action = EMMOClientMailAction::Send;
@@ -386,6 +392,9 @@ USTRUCT(BlueprintType)
 struct GAMEPROTOCOL_API FMMOClientAuctionIntent
 {
 	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadOnly, Category = "MMO|Intent")
+	int64 ClientOperationId = 0;
 
 	UPROPERTY(BlueprintReadOnly, Category = "MMO|Auction")
 	EMMOClientAuctionAction Action = EMMOClientAuctionAction::Search;

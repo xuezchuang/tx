@@ -1,0 +1,289 @@
+{
+  "SchemaVersion": 1,
+  "Statuses": [
+    {
+      "StatusId": "status_yijian_blind",
+      "DisplayName": "盲目",
+      "Category": "Debuff",
+      "DurationPolicy": "FromSkillEffect",
+      "ExclusiveGroup": "",
+      "Modifiers": [
+        {"Attribute":"HitRating","Operation":"AddFlat","Value":-42}
+      ],
+      "Immunities": [],
+      "RemovesOnDamage": false,
+      "DispelProtected": false,
+      "Notes": "炫炎2级参考数据使命中力下降42，持续3秒；未来状态等级需要独立等级曲线。"
+    },
+    {
+      "StatusId": "status_yijian_tingyu",
+      "DisplayName": "听雨",
+      "Category": "Buff",
+      "DurationPolicy": "Unknown",
+      "ExclusiveGroup": "",
+      "Modifiers": [
+        {"Attribute":"BasicAttackWaterDamage","Operation":"AddFlat","Value":33}
+      ],
+      "Immunities": [],
+      "RemovesOnDamage": false,
+      "DispelProtected": false,
+      "Notes": "2级参考数据；普通攻击附加33点水伤并以20%触发缚体。持续时间未知，数值最终由技能等级数据提供。"
+    },
+    {
+      "StatusId": "status_yijian_bind",
+      "DisplayName": "缚体",
+      "Category": "Debuff",
+      "DurationPolicy": "Unknown",
+      "ExclusiveGroup": "",
+      "Modifiers": [
+        {"Attribute":"AbsoluteDodgeChance","Operation":"AddPercent","Value":-40}
+      ],
+      "Immunities": [],
+      "RemovesOnDamage": false,
+      "DispelProtected": false,
+      "Notes": "绝对回避率下降40%；状态等级和持续时间未在截图中显示。"
+    },
+    {
+      "StatusId": "status_yijian_yuqi",
+      "DisplayName": "郁气",
+      "Category": "Debuff",
+      "DurationPolicy": "FromSkillEffect",
+      "ExclusiveGroup": "",
+      "Modifiers": [
+        {"Attribute":"CastTimeMs","Operation":"AddFlat","Value":1500},
+        {"Attribute":"SpellProtection","Operation":"AddFlat","Value":-31},
+        {"Attribute":"CriticalProtection","Operation":"AddFlat","Value":-31}
+      ],
+      "Immunities": [],
+      "RemovesOnDamage": false,
+      "DispelProtected": false,
+      "Notes": "流风1级参考数据：2级郁气持续6秒。"
+    },
+    {
+      "StatusId": "status_yijian_huanxin",
+      "DisplayName": "幻心",
+      "Category": "Buff",
+      "DurationPolicy": "Unknown",
+      "ExclusiveGroup": "",
+      "Modifiers": [
+        {"Attribute":"SlashBonusRating","Operation":"AddFlat","Value":294},
+        {"Attribute":"SkillCooldownDuration","Operation":"AddPercent","Value":-25},
+        {"Attribute":"PhysicalAttack","Operation":"AddPercent","Value":25}
+      ],
+      "Immunities": [],
+      "RemovesOnDamage": false,
+      "DispelProtected": false,
+      "Notes": "截图原文为挥砍加成力提升294，不是挥砍威力；技能等级和持续时间未知。"
+    },
+    {
+      "StatusId": "status_yijian_bingjie",
+      "DisplayName": "兵解",
+      "Category": "Buff",
+      "DurationPolicy": "Fixed",
+      "ExclusiveGroup": "ultimate",
+      "Modifiers": [
+        {"Attribute":"CastTime","Operation":"AddPercent","Value":-50},
+        {"Attribute":"SpellAttackMin","Operation":"AddFlat","Value":252},
+        {"Attribute":"SpellAttackMax","Operation":"AddFlat","Value":421},
+        {"Attribute":"RangedSkillRangeUnits","Operation":"AddFlat","Value":8}
+      ],
+      "Immunities": [],
+      "RemovesOnDamage": false,
+      "DispelProtected": false,
+      "Notes": "持续30秒；不能与其他ultimate状态共存。技能等级未知。"
+    },
+    {
+      "StatusId": "status_yijian_tianhui_passive",
+      "DisplayName": "天回云舞剑被动",
+      "Category": "Passive",
+      "DurationPolicy": "WhileRequirementMet",
+      "ExclusiveGroup": "",
+      "Modifiers": [
+        {"Attribute":"PhysicalAttackMin","Operation":"AddFlat","Value":6}
+      ],
+      "Immunities": [],
+      "RemovesOnDamage": false,
+      "DispelProtected": true,
+      "Notes": "10级参考数据；仅装备剑类武器时生效，不属于可驱散战斗状态。"
+    },
+    {
+      "StatusId": "status_yijian_burning",
+      "DisplayName": "烧伤",
+      "Category": "DamageOverTime",
+      "DurationPolicy": "FromSkillEffect",
+      "ExclusiveGroup": "",
+      "Modifiers": [
+        {"Attribute":"FireDamageOverDuration","Operation":"AddFlat","Value":30}
+      ],
+      "Immunities": [],
+      "RemovesOnDamage": false,
+      "DispelProtected": false,
+      "Notes": "道生火1级截图只确认20秒内产生30点持续烧伤；30点是总量或每跳、跳频与叠加规则均待确认。"
+    },
+    {
+      "StatusId": "status_yijian_shangshan",
+      "DisplayName": "上善若水",
+      "Category": "Buff",
+      "DurationPolicy": "Unknown",
+      "ExclusiveGroup": "",
+      "Modifiers": [
+        {"Attribute":"SkillEnergyPerTick","Operation":"AddFlat","Value":45}
+      ],
+      "Immunities": [],
+      "RemovesOnDamage": false,
+      "DispelProtected": false,
+      "Notes": "每5秒恢复45点技力；持续时间未知。"
+    },
+    {
+      "StatusId": "status_yijian_quzequan",
+      "DisplayName": "曲则全",
+      "Category": "Buff",
+      "DurationPolicy": "Unknown",
+      "ExclusiveGroup": "",
+      "Modifiers": [
+        {"Attribute":"PhysicalDamageMitigationRating","Operation":"AddFlat","Value":112}
+      ],
+      "Immunities": [],
+      "RemovesOnDamage": false,
+      "DispelProtected": false,
+      "Notes": "截图技能等级和状态持续时间未知。"
+    },
+    {
+      "StatusId": "status_yijian_slow",
+      "DisplayName": "缓速",
+      "Category": "Debuff",
+      "DurationPolicy": "FromSkillEffect",
+      "ExclusiveGroup": "",
+      "Modifiers": [
+        {"Attribute":"MoveSpeed","Operation":"AddPercent","Value":0}
+      ],
+      "Immunities": [],
+      "RemovesOnDamage": false,
+      "DispelProtected": false,
+      "Notes": "数值由状态等级/技能效果提供；2级参考值为移动速度-35%，11级数值未显示。"
+    },
+    {
+      "StatusId": "status_yijian_shenzizai",
+      "DisplayName": "身自在",
+      "Category": "Buff",
+      "DurationPolicy": "Unknown",
+      "ExclusiveGroup": "qinggong",
+      "ExclusiveGroupExceptions": ["status_qinggong_fujin"],
+      "Modifiers": [
+        {"Attribute":"MoveSpeed","Operation":"AddPercent","Value":26},
+        {"Attribute":"DodgeRating","Operation":"AddFlat","Value":98},
+        {"Attribute":"TrapTriggerAllowed","Operation":"Override","Value":0}
+      ],
+      "Immunities": ["status_yijian_rooted", "mechanic.trap_trigger"],
+      "RemovesOnDamage": false,
+      "DispelProtected": false,
+      "Notes": "施加时解除缓速；与qinggong组互斥，但浮劲（稳定状态ID：status_qinggong_fujin）是明确例外。技能等级和持续时间未知。"
+    },
+    {
+      "StatusId": "status_yijian_guanqimiao",
+      "DisplayName": "观其妙",
+      "Category": "Buff",
+      "DurationPolicy": "Fixed",
+      "ExclusiveGroup": "",
+      "Modifiers": [
+        {"Attribute":"AutoSwordAttackEnabled","Operation":"Override","Value":1}
+      ],
+      "Immunities": [],
+      "RemovesOnDamage": false,
+      "DispelProtected": false,
+      "Notes": "持续45秒，每5秒选择最近敌人攻击；首次攻击时点和搜索半径未知。"
+    },
+    {
+      "StatusId": "status_yijian_confusion",
+      "DisplayName": "混乱",
+      "Category": "Control",
+      "DurationPolicy": "FromSkillEffect",
+      "ExclusiveGroup": "",
+      "Modifiers": [
+        {"Attribute":"PlayerControlAllowed","Operation":"Override","Value":0},
+        {"Attribute":"BeneficialSkillUseAllowed","Operation":"Override","Value":0}
+      ],
+      "Immunities": [],
+      "RemovesOnDamage": true,
+      "RemoveOnDamageChance": 1.0,
+      "DispelProtected": false,
+      "Notes": "角色不受控制地在四周走动，无法使用正面技能；受到伤害后解除。"
+    },
+    {
+      "StatusId": "status_yijian_yujian_passive",
+      "DisplayName": "御剑术被动",
+      "Category": "Passive",
+      "DurationPolicy": "WhileLearned",
+      "ExclusiveGroup": "",
+      "Modifiers": [
+        {"Attribute":"PhysicalDefense","Operation":"AddFlat","Value":18}
+      ],
+      "Immunities": [],
+      "RemovesOnDamage": false,
+      "DispelProtected": true,
+      "Notes": "10级参考数据；截图未显示装备条件，不属于可驱散战斗状态。"
+    },
+    {
+      "StatusId": "status_yijian_rooted",
+      "DisplayName": "定身",
+      "Category": "Control",
+      "DurationPolicy": "FromSkillEffect",
+      "ExclusiveGroup": "",
+      "Modifiers": [
+        {"Attribute":"MovementAllowed","Operation":"Override","Value":0}
+      ],
+      "Immunities": [],
+      "RemovesOnDamage": true,
+      "RemoveOnDamageChance": 0.5,
+      "DispelProtected": false,
+      "Notes": "无法移动；受到伤害后有50%几率解除。RemovesOnDamage=true表示存在受伤解除规则，并非每次必定解除。"
+    },
+    {
+      "StatusId": "status_yijian_sluggish",
+      "DisplayName": "迟钝",
+      "Category": "Debuff",
+      "DurationPolicy": "FromSkillEffect",
+      "ExclusiveGroup": "",
+      "Modifiers": [
+        {"Attribute":"AttackSpeed","Operation":"AddPercent","Value":-50},
+        {"Attribute":"GlobalCooldownMs","Operation":"AddFlat","Value":1000}
+      ],
+      "Immunities": [],
+      "RemovesOnDamage": false,
+      "DispelProtected": false,
+      "Notes": "持续5秒；技能调息时间增加1秒指公共调息，不是单技能回气。"
+    },
+    {
+      "StatusId": "status_yijian_bahuang",
+      "DisplayName": "八荒地煞诀",
+      "Category": "Buff",
+      "DurationPolicy": "Fixed",
+      "ExclusiveGroup": "",
+      "Modifiers": [
+        {"Attribute":"TenacityAndCastProtectionReference","Operation":"AddFlat","Value":504},
+        {"Attribute":"PhysicalDefense","Operation":"AddFlat","Value":448},
+        {"Attribute":"SpellDefense","Operation":"AddFlat","Value":448},
+        {"Attribute":"NegativeStatusDuration","Operation":"AddPercent","Value":-40},
+        {"Attribute":"BeneficialStatusDispelAllowed","Operation":"Override","Value":0}
+      ],
+      "Immunities": ["mechanic.beneficial_status_dispel"],
+      "RemovesOnDamage": false,
+      "DispelProtected": true,
+      "Notes": "持续10秒。截图原文中定力、施法防护力与括号内会心防护力的精确属性映射待确认；防驱散覆盖目标身上的正面状态。"
+    },
+    {
+      "StatusId": "status_yijian_xianxin_passive",
+      "DisplayName": "仙心奕剑诀被动",
+      "Category": "Passive",
+      "DurationPolicy": "WhileRequirementMet",
+      "ExclusiveGroup": "",
+      "Modifiers": [
+        {"Attribute":"SpellAttackMax","Operation":"AddFlat","Value":16}
+      ],
+      "Immunities": [],
+      "RemovesOnDamage": false,
+      "DispelProtected": true,
+      "Notes": "10级参考数据；仅装备剑类武器时生效，不属于可驱散战斗状态。"
+    }
+  ]
+}

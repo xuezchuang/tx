@@ -8,6 +8,33 @@
 
 namespace
 {
+template <typename TObject>
+bool LoadConfigObject(const FString& FileName, TObject& OutObject)
+{
+	const FString FullPath = FPaths::Combine(FPaths::ProjectConfigDir(), TEXT("GameData"), FileName);
+	FString JsonText;
+	if (!FFileHelper::LoadFileToString(JsonText, *FullPath))
+	{
+		UE_LOG(LogTemp, Error, TEXT("[RPG] Failed to read config file: %s"), *FullPath);
+		return false;
+	}
+
+	TSharedPtr<FJsonObject> RootObject;
+	const TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(JsonText);
+	if (!FJsonSerializer::Deserialize(Reader, RootObject) || !RootObject.IsValid())
+	{
+		UE_LOG(LogTemp, Error, TEXT("[RPG] Failed to parse config object: %s"), *FullPath);
+		return false;
+	}
+	if (!FJsonObjectConverter::JsonObjectToUStruct(
+		RootObject.ToSharedRef(), TObject::StaticStruct(), &OutObject, 0, 0))
+	{
+		UE_LOG(LogTemp, Error, TEXT("[RPG] Failed to convert config object: %s"), *FullPath);
+		return false;
+	}
+	return true;
+}
+
 template <typename TRow, typename TKeyGetter>
 bool LoadConfigRows(const FString& FileName, TMap<FString, TRow>& OutRows, TKeyGetter KeyGetter)
 {
@@ -81,6 +108,35 @@ bool LoadConfigRows(const FString& FileName, TMap<FString, TRow>& OutRows, TKeyG
 	UE_LOG(LogTemp, Log, TEXT("[RPG] Loaded %d rows from %s"), OutRows.Num(), *FullPath);
 	return bAllRowsValid;
 }
+
+ESkillTargetType ToLegacyTargetType(const FString& TargetMode, const FString& TargetRelation)
+{
+	if (TargetMode.Equals(TEXT("Self"), ESearchCase::IgnoreCase)
+		|| TargetMode.Equals(TEXT("AreaAroundSelf"), ESearchCase::IgnoreCase))
+	{
+		return ESkillTargetType::Self;
+	}
+	if (TargetRelation.Equals(TEXT("Friendly"), ESearchCase::IgnoreCase)
+		|| TargetRelation.Equals(TEXT("NonHostile"), ESearchCase::IgnoreCase))
+	{
+		return ESkillTargetType::Ally;
+	}
+	if (TargetMode.Equals(TEXT("GroundPoint"), ESearchCase::IgnoreCase)
+		|| TargetMode.Equals(TEXT("AreaAroundTarget"), ESearchCase::IgnoreCase))
+	{
+		return ESkillTargetType::Ground;
+	}
+	return ESkillTargetType::Enemy;
+}
+
+ESkillRangeType ToLegacyRangeType(const FString& TargetMode, const FYijianSkillLevelConfig& Level)
+{
+	if (TargetMode.StartsWith(TEXT("Area")) || Level.RadiusUnits > 0.0)
+	{
+		return ESkillRangeType::Area;
+	}
+	return Level.RangeUnits > 4.0 ? ESkillRangeType::Ranged : ESkillRangeType::Melee;
+}
 }
 
 void UConfigManager::Initialize(FSubsystemCollectionBase& Collection)
@@ -97,6 +153,130 @@ bool UConfigManager::LoadAllConfigs()
 	bOk &= LoadConfigRows<FQuestConfigRow>(TEXT("QuestConfig.json"), QuestConfigs, [](const FQuestConfigRow& Row) { return Row.QuestId; });
 	bOk &= LoadConfigRows<FItemConfigRow>(TEXT("ItemConfig.json"), ItemConfigs, [](const FItemConfigRow& Row) { return Row.ItemId; });
 	bOk &= LoadConfigRows<FEquipmentConfigRow>(TEXT("EquipmentConfig.json"), EquipmentConfigs, [](const FEquipmentConfigRow& Row) { return Row.EquipmentId; });
+
+	FYijianSkillCatalog LoadedSkills;
+	FYijianStatusCatalog LoadedStatuses;
+	bOk &= LoadConfigObject(TEXT("YijianSkillConfig.json"), LoadedSkills);
+	bOk &= LoadConfigObject(TEXT("YijianStatusConfig.json"), LoadedStatuses);
+
+	YijianSkillCatalog.Reset();
+	YijianSkillsByCode.Reset();
+	YijianSkillCodeByNumericId.Reset();
+	YijianStatusesById.Reset();
+	if (LoadedSkills.SchemaVersion != 1 || LoadedSkills.Faction != TEXT("Yijian")
+		|| LoadedSkills.Skills.Num() != 21)
+	{
+		UE_LOG(LogTemp, Error,
+			TEXT("[RPG] Yijian skill catalog must be schema 1 with exactly 21 skills (got %d)."),
+			LoadedSkills.Skills.Num());
+		bOk = false;
+	}
+	if (LoadedStatuses.SchemaVersion != 1 || LoadedStatuses.Statuses.Num() != 19)
+	{
+		UE_LOG(LogTemp, Error,
+			TEXT("[RPG] Yijian status catalog must be schema 1 with exactly 19 statuses."));
+		bOk = false;
+	}
+
+	for (const FYijianStatusDefinition& Status : LoadedStatuses.Statuses)
+	{
+		bool bStatusValid = !Status.StatusId.IsEmpty()
+			&& !YijianStatusesById.Contains(Status.StatusId)
+			&& ((Status.RemovesOnDamage && Status.RemoveOnDamageChance > 0.0
+					&& Status.RemoveOnDamageChance <= 1.0)
+				|| (!Status.RemovesOnDamage && FMath::IsNearlyZero(Status.RemoveOnDamageChance)));
+		TSet<FString> ExceptionIds;
+		for (const FString& ExceptionId : Status.ExclusiveGroupExceptions)
+		{
+			if (Status.ExclusiveGroup.IsEmpty() || ExceptionId.IsEmpty()
+				|| ExceptionIds.Contains(ExceptionId))
+			{
+				bStatusValid = false;
+			}
+			ExceptionIds.Add(ExceptionId);
+		}
+		if (!bStatusValid)
+		{
+			UE_LOG(LogTemp, Error, TEXT("[RPG] Invalid Yijian status definition: %s"),
+				*Status.StatusId);
+			bOk = false;
+			continue;
+		}
+		YijianStatusesById.Add(Status.StatusId, Status);
+	}
+
+	for (const FYijianSkillDefinition& Skill : LoadedSkills.Skills)
+	{
+		bool bSkillValid = Skill.NumericSkillId > 0 && !Skill.SkillId.IsEmpty()
+			&& !Skill.DisplayName.IsEmpty() && !Skill.SchoolId.IsEmpty()
+			&& !YijianSkillsByCode.Contains(Skill.SkillId)
+			&& !YijianSkillCodeByNumericId.Contains(Skill.NumericSkillId);
+		const FYijianSkillLevelConfig* ReferenceLevel = Skill.GetReferenceLevelDefinition();
+		if (!Skill.IsPassive())
+		{
+			bSkillValid &= ReferenceLevel != nullptr
+				&& ReferenceLevel->Level > 0
+				&& ReferenceLevel->SkillEnergyCost >= 0
+				&& ReferenceLevel->CastTimeMs >= 0
+				&& ReferenceLevel->CooldownMs >= 0
+				&& ReferenceLevel->GlobalCooldownMs > 0;
+		}
+		for (const FYijianSkillLevelConfig& Level : Skill.Levels)
+		{
+			TSet<FString> EffectIds;
+			for (const FYijianSkillEffectConfig& Effect : Level.Effects)
+			{
+				if (Effect.EffectId.IsEmpty() || EffectIds.Contains(Effect.EffectId)
+					|| Effect.ProcChance < 0.0 || Effect.ProcChance > 1.0
+					|| (!Effect.ProcChanceFinal && (Effect.FullChanceTargetLevelMax <= 0
+						|| Effect.AboveThresholdProcPolicy.IsEmpty())))
+				{
+					bSkillValid = false;
+				}
+				EffectIds.Add(Effect.EffectId);
+				if (!Effect.StatusId.IsEmpty() && !YijianStatusesById.Contains(Effect.StatusId))
+				{
+					UE_LOG(LogTemp, Error, TEXT("[RPG] Skill %s references unknown status %s."),
+						*Skill.SkillId, *Effect.StatusId);
+					bSkillValid = false;
+				}
+			}
+		}
+		if (!bSkillValid)
+		{
+			UE_LOG(LogTemp, Error, TEXT("[RPG] Invalid Yijian skill definition: %s (%lld)"),
+				*Skill.SkillId, Skill.NumericSkillId);
+			bOk = false;
+			continue;
+		}
+
+		YijianSkillCatalog.Add(Skill);
+		YijianSkillsByCode.Add(Skill.SkillId, Skill);
+		YijianSkillCodeByNumericId.Add(Skill.NumericSkillId, Skill.SkillId);
+
+		// Keep the existing local combat/UI path working while it migrates to the
+		// rich catalog. Damage values remain reference-only and server-owned online.
+		if (ReferenceLevel)
+		{
+			FSkillConfigRow Compatibility;
+			Compatibility.SkillId = Skill.SkillId;
+			Compatibility.DisplayName = Skill.DisplayName;
+			Compatibility.IconTexturePath = Skill.IconTexturePath;
+			Compatibility.ManaCost = static_cast<float>(ReferenceLevel->SkillEnergyCost);
+			Compatibility.Cooldown = static_cast<float>(ReferenceLevel->CooldownMs) / 1000.0f;
+			Compatibility.SkillPower = ReferenceLevel->DamageValuesFinal
+				? static_cast<float>(ReferenceLevel->PowerPercent) : 0.0f;
+			Compatibility.Range = static_cast<float>(ReferenceLevel->RangeUnits * 100.0);
+			Compatibility.Radius = static_cast<float>(ReferenceLevel->RadiusUnits * 100.0);
+			Compatibility.TargetType = ToLegacyTargetType(Skill.TargetMode, Skill.TargetRelation);
+			Compatibility.RangeType = ToLegacyRangeType(Skill.TargetMode, *ReferenceLevel);
+			SkillConfigs.Add(Skill.SkillId, Compatibility);
+		}
+	}
+	YijianSkillCatalog.Sort([](const FYijianSkillDefinition& Left, const FYijianSkillDefinition& Right)
+	{
+		return Left.NumericSkillId < Right.NumericSkillId;
+	});
 
 	ItemIdToEquipmentId.Reset();
 	for (const TPair<FString, FEquipmentConfigRow>& Pair : EquipmentConfigs)
@@ -146,4 +326,37 @@ const FEquipmentConfigRow* UConfigManager::GetEquipmentConfigByItemId(const FStr
 {
 	const FString* EquipmentId = ItemIdToEquipmentId.Find(ItemId);
 	return EquipmentId ? EquipmentConfigs.Find(*EquipmentId) : nullptr;
+}
+
+const FYijianSkillDefinition* UConfigManager::GetYijianSkillConfig(const FString& SkillId) const
+{
+	return YijianSkillsByCode.Find(SkillId);
+}
+
+const FYijianSkillDefinition* UConfigManager::GetYijianSkillConfigByNumericId(const int64 NumericSkillId) const
+{
+	const FString* SkillId = YijianSkillCodeByNumericId.Find(NumericSkillId);
+	return SkillId ? YijianSkillsByCode.Find(*SkillId) : nullptr;
+}
+
+const FYijianStatusDefinition* UConfigManager::GetYijianStatusConfig(const FString& StatusId) const
+{
+	return YijianStatusesById.Find(StatusId);
+}
+
+TArray<FYijianSkillDefinition> UConfigManager::GetYijianSkillsBySchool(const FString& SchoolId) const
+{
+	TArray<FYijianSkillDefinition> Result;
+	for (const FYijianSkillDefinition& Skill : YijianSkillCatalog)
+	{
+		if (Skill.SchoolId == SchoolId)
+		{
+			Result.Add(Skill);
+		}
+	}
+	Result.Sort([](const FYijianSkillDefinition& Left, const FYijianSkillDefinition& Right)
+	{
+		return Left.Order < Right.Order;
+	});
+	return Result;
 }

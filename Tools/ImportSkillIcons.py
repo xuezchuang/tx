@@ -26,9 +26,17 @@ PROJECT_ICON_IMPORTS = [
 DESTINATION_PATH = "/Game/Placeholder/SkillIcons"
 PROJECT_UI_IMPORTS = [
     (
-        os.path.join(PROJECT_DIR, "Content", "Placeholder", "UI", "SkillPanelFrame_generated_alpha.png"),
-        "/Game/Placeholder/UI",
-        "T_SkillPanelFrame",
+        os.path.join(
+            PROJECT_DIR,
+            "SourceArt",
+            "UI",
+            "Skills",
+            "Yijian",
+            "SkillPanel",
+            "T_UI_YijianSkillPanelFrame.png",
+        ),
+        "/Game/GameClient/UI/Skills",
+        "T_UI_YijianSkillPanelFrame",
     ),
 ]
 
@@ -80,11 +88,23 @@ def import_skill_icons():
         asset_path = f"{destination_path}/{destination_name}"
         texture = unreal.load_asset(asset_path)
         if texture:
-            texture.set_editor_property("sRGB", True)
-            try:
-                texture.set_editor_property("lod_group", unreal.TextureGroup.TEXTUREGROUP_UI)
-            except Exception:
-                pass
+            ui_properties = {
+                "srgb": True,
+                "lod_group": unreal.TextureGroup.TEXTUREGROUP_UI,
+                "compression_settings": unreal.TextureCompressionSettings.TC_EDITOR_ICON,
+                "mip_gen_settings": unreal.TextureMipGenSettings.TMGS_NO_MIPMAPS,
+                "never_stream": True,
+                "address_x": unreal.TextureAddress.TA_CLAMP,
+                "address_y": unreal.TextureAddress.TA_CLAMP,
+            }
+            for property_name, value in ui_properties.items():
+                try:
+                    texture.set_editor_property(property_name, value)
+                except Exception as error:
+                    unreal.log_warning(
+                        f"[RPG] Could not set {property_name} on "
+                        f"{asset_path}: {error}"
+                    )
             unreal.EditorAssetLibrary.save_loaded_asset(texture)
             unreal.log(f"[RPG] Imported UI texture: {asset_path}")
         else:

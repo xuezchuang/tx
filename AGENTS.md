@@ -14,6 +14,27 @@
 - `Source/GameClient`: UE-only presentation, input, HUD, player controller, and client-side connection glue.
 - `Config/GameData`: JSON gameplay config currently used by the UE side. The MMO server should either read the same data shape or generate a matching server copy so combat, item, monster, skill, and quest rules do not drift.
 
+## Source Art Organization
+
+- Keep editable/original art under `SourceArt`; do not leave project resources scattered under `photo`, temporary folders, or unrelated feature directories.
+- Keep source art separate from imported Unreal assets. Import finalized UI assets into the matching hierarchy under `Content/GameClient/UI`.
+- Store skill UI source art under `SourceArt/UI/Skills/<Faction>/<SkillSchool>/`. Use `Icons` for individual skill icons and `References` for screenshots or layout references.
+- Use stable descriptive filenames with a two-digit display/order prefix instead of temporary names such as `2-1.png`.
+- The current Yijian faction (`奕剑`) skill-school folders are:
+  - `SourceArt/UI/Skills/Yijian/Yujianshu`: 御剑术; the current seven icons belong here.
+  - `SourceArt/UI/Skills/Yijian/TianhuiYunwujian`: 天回云舞剑; place future supplied icons here.
+  - `SourceArt/UI/Skills/Yijian/XianxinYijianjue`: 仙心奕剑诀; place future supplied icons here.
+- When new faction or skill-school art is supplied, extend the same hierarchy rather than creating another top-level resource folder.
+
+## Blueprint Editing and Native MCP
+
+- Any change to an Unreal Engine Blueprint asset must be performed through the native Unreal Engine MCP connected to the running editor.
+- Do not modify Blueprints by directly editing `.uasset` files, by using filesystem or binary patching, by substituting another MCP, or by using editor scripts, Python, commandlets, UI automation, or generated replacement assets as a workaround.
+- Before starting a Blueprint change, verify that the native MCP is connected and that the required Blueprint operations are available.
+- If the native MCP is disconnected, unavailable, missing a required operation, or returns a connection/tool error, notify the user immediately and stop the Blueprint-changing portion of the task. Do not silently retry through a different mechanism or claim the change was completed.
+- If the native MCP fails after partial work, report exactly which Blueprint changes were confirmed and which remain incomplete before waiting for the user to restore the connection or provide direction.
+- Read-only inspection through other tools is allowed when useful, but it must not mutate, resave, compile, or replace a Blueprint asset.
+
 ## Server Ownership Rules
 
 - `server_mmorpg` is the authoritative server. It owns account/session state, character persistence, combat validation, inventory changes, quest progress, monster spawning, drops, and anti-cheat checks.

@@ -301,6 +301,20 @@ void UAttributeComponent::ClearAuthoritativeCombatSnapshot()
 	bAuthoritativeCombatStateActive = false;
 }
 
+void UAttributeComponent::ApplyAuthoritativeManaCurrent(const float NewCurrentMana)
+{
+	if (!FMath::IsFinite(NewCurrentMana) || NewCurrentMana < 0.0f) return;
+	const float OldMana = CurrentMana;
+	// The cast response currently carries only the remaining value. Preserve a
+	// known larger maximum, but do not clamp a valid authoritative current value.
+	MaxMana = FMath::Max(MaxMana, NewCurrentMana - EquipmentManaBonus);
+	CurrentMana = NewCurrentMana;
+	if (!FMath::IsNearlyEqual(OldMana, CurrentMana))
+	{
+		OnManaChanged.Broadcast(OldMana, CurrentMana);
+	}
+}
+
 void UAttributeComponent::SetEquipmentBonusesInternal(
 	float HealthBonus, float ManaBonus, float AttackBonus, float DefenseBonus, float MoveSpeedBonus)
 {

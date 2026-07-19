@@ -4,6 +4,7 @@
 #include "Camera/CameraComponent.h"
 #include "Combat/CombatComponent.h"
 #include "Components/CapsuleComponent.h"
+#include "Config/ConfigManager.h"
 #include "EnhancedInputComponent.h"
 #include "EnhancedInputSubsystems.h"
 #include "Engine/GameInstance.h"
@@ -26,12 +27,13 @@
 #include "MMO/MMOWorldInteractionStateSubsystem.h"
 #include "Misc/DateTime.h"
 #include "NPC/NPCCharacter.h"
+#include "Network/MMONetworkSubsystem.h"
 #include "Quest/QuestComponent.h"
 #include "Skill/SkillComponent.h"
 
 namespace
 {
-int64 UtcNowMs()
+int64 PlayerUtcNowMs()
 {
 	const FDateTime Now = FDateTime::UtcNow();
 	return Now.ToUnixTimestamp() * 1000 + Now.GetMillisecond();
@@ -48,6 +50,27 @@ void AddSwizzleModifier(UInputMappingContext* Context, FEnhancedActionKeyMapping
 	UInputModifierSwizzleAxis* Swizzle = NewObject<UInputModifierSwizzleAxis>(Context);
 	Swizzle->Order = EInputAxisSwizzle::YXZ;
 	Mapping.Modifiers.Add(Swizzle);
+}
+
+bool ToClientSkillTarget(const mmo::TargetSpec& Source, FMMOClientTargetSpec& OutTarget)
+{
+	if (static_cast<uint8>(Source.kind) > static_cast<uint8>(mmo::TargetKind::Direction)
+		|| static_cast<uint8>(Source.entity.kind) > static_cast<uint8>(mmo::EntityKind::Projectile)
+		|| Source.entity.id.value > static_cast<uint64>(MAX_int64))
+	{
+		return false;
+	}
+	OutTarget = FMMOClientTargetSpec{};
+	OutTarget.Kind = static_cast<EMMOClientTargetKind>(Source.kind);
+	OutTarget.Entity.EntityId = static_cast<int64>(Source.entity.id.value);
+	OutTarget.Entity.Kind = static_cast<EMMOClientEntityKind>(Source.entity.kind);
+	OutTarget.Location = FVector(
+		Source.position_centimeters.x,
+		Source.position_centimeters.y,
+		Source.position_centimeters.z);
+	OutTarget.Direction = FVector(
+		Source.direction.x, Source.direction.y, Source.direction.z);
+	return true;
 }
 }
 
@@ -109,6 +132,13 @@ APlayerCharacter::APlayerCharacter()
 	KnownSkillIds.Add(TEXT("skill_tianhui_xuanyan"));
 	KnownSkillIds.Add(TEXT("skill_tianhui_tingyu"));
 	KnownSkillIds.Add(TEXT("skill_tianhui_liufeng"));
+	KnownSkillIds.Add(TEXT("skill_tianhui_guiyuan"));
+	KnownSkillIds.Add(TEXT("skill_tianhui_huanxin"));
+	KnownSkillIds.Add(TEXT("skill_tianhui_bingjie"));
+	KnownSkillIds.Add(TEXT("skill_daosheng_fire"));
+	KnownSkillIds.Add(TEXT("skill_shangshan_water"));
+	KnownSkillIds.Add(TEXT("skill_yougui_wuwu"));
+	KnownSkillIds.Add(TEXT("skill_quze_quan"));
 
 	BuildDefaultInputMapping();
 }
@@ -133,10 +163,30 @@ void APlayerCharacter::BeginPlay()
 		AttributeComponent->InitializeAttributes(1, 140.0f, 80.0f, 18.0f, 4.0f, 520.0f, 100.0f);
 	}
 	BindMMOClientState();
+	InitializeDefaultSkillActionBar();
 }
 
 void APlayerCharacter::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	if (SkillComponent)
+	{
+		SkillComponent->OnAuthoritativeSkillCastRequested.RemoveDynamic(
+			this, &APlayerCharacter::HandleMMOSkillCastRequested);
+	}
+	if (UMMONetworkSubsystem* Network = MMONetworkSubsystem.Get();
+		Network)
+	{
+		if (SkillCastResultHandle.IsValid())
+		{
+			Network->OnSkillCastResultReceived.Remove(SkillCastResultHandle);
+			SkillCastResultHandle.Reset();
+		}
+		if (NetworkStateChangedHandle.IsValid())
+		{
+			Network->OnStateChanged.Remove(NetworkStateChangedHandle);
+			NetworkStateChangedHandle.Reset();
+		}
+	}
 	if (UMMOClientStateSubsystem* State = MMOStateSubsystem.Get())
 	{
 		State->OnStateChanged.RemoveDynamic(this, &APlayerCharacter::HandleMMOClientStateChanged);
@@ -160,6 +210,7 @@ void APlayerCharacter::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	MMOGameplayStateSubsystem.Reset();
 	MMOTargetingSubsystem.Reset();
 	MMOMovementStateSubsystem.Reset();
+	MMONetworkSubsystem.Reset();
 	Super::EndPlay(EndPlayReason);
 }
 
@@ -215,6 +266,28 @@ void APlayerCharacter::BindMMOClientState()
 			MovementState->OnLocalMovementCorrection.AddUniqueDynamic(
 				this, &APlayerCharacter::HandleMMOLocalMovementCorrection);
 		}
+	}
+	if (!MMONetworkSubsystem.IsValid())
+	{
+		if (UMMONetworkSubsystem* Network = GameInstance->GetSubsystem<UMMONetworkSubsystem>())
+		{
+			MMONetworkSubsystem = Network;
+			if (!SkillCastResultHandle.IsValid())
+			{
+				SkillCastResultHandle = Network->OnSkillCastResultReceived.AddUObject(
+					this, &APlayerCharacter::HandleMMOSkillCastResult);
+			}
+			if (!NetworkStateChangedHandle.IsValid())
+			{
+				NetworkStateChangedHandle = Network->OnStateChanged.AddUObject(
+					this, &APlayerCharacter::HandleMMONetworkStateChanged);
+			}
+		}
+	}
+	if (SkillComponent)
+	{
+		SkillComponent->OnAuthoritativeSkillCastRequested.AddUniqueDynamic(
+			this, &APlayerCharacter::HandleMMOSkillCastRequested);
 	}
 	HandleMMOClientStateChanged();
 	HandleMMOSkillCastsChanged(0);
@@ -421,6 +494,13 @@ void APlayerCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputCom
 	EnhancedInput->BindAction(SkillThreeAction, ETriggerEvent::Started, this, &APlayerCharacter::CastSkillThree);
 	EnhancedInput->BindAction(InteractAction, ETriggerEvent::Started, this, &APlayerCharacter::Interact);
 	EnhancedInput->BindAction(TargetAction, ETriggerEvent::Started, this, &APlayerCharacter::SelectTarget);
+	PlayerInputComponent->BindKey(EKeys::Four, IE_Pressed, this, &APlayerCharacter::CastSkillFour);
+	PlayerInputComponent->BindKey(EKeys::Five, IE_Pressed, this, &APlayerCharacter::CastSkillFive);
+	PlayerInputComponent->BindKey(EKeys::Six, IE_Pressed, this, &APlayerCharacter::CastSkillSix);
+	PlayerInputComponent->BindKey(EKeys::Seven, IE_Pressed, this, &APlayerCharacter::CastSkillSeven);
+	PlayerInputComponent->BindKey(EKeys::Eight, IE_Pressed, this, &APlayerCharacter::CastSkillEight);
+	PlayerInputComponent->BindKey(EKeys::Nine, IE_Pressed, this, &APlayerCharacter::CastSkillNine);
+	PlayerInputComponent->BindKey(EKeys::Zero, IE_Pressed, this, &APlayerCharacter::CastSkillZero);
 }
 
 void APlayerCharacter::BuildDefaultInputMapping()
@@ -528,26 +608,250 @@ void APlayerCharacter::BasicAttack()
 
 void APlayerCharacter::CastSkillOne()
 {
-	if (SkillComponent && KnownSkillIds.IsValidIndex(0))
-	{
-		SkillComponent->TryCastSkill(KnownSkillIds[0]);
-	}
+	CastSkillSlot(0);
 }
 
 void APlayerCharacter::CastSkillTwo()
 {
-	if (SkillComponent && KnownSkillIds.IsValidIndex(1))
-	{
-		SkillComponent->TryCastSkill(KnownSkillIds[1]);
-	}
+	CastSkillSlot(1);
 }
 
 void APlayerCharacter::CastSkillThree()
 {
-	if (SkillComponent && KnownSkillIds.IsValidIndex(2))
+	CastSkillSlot(2);
+}
+
+void APlayerCharacter::CastSkillFour() { CastSkillSlot(3); }
+void APlayerCharacter::CastSkillFive() { CastSkillSlot(4); }
+void APlayerCharacter::CastSkillSix() { CastSkillSlot(5); }
+void APlayerCharacter::CastSkillSeven() { CastSkillSlot(6); }
+void APlayerCharacter::CastSkillEight() { CastSkillSlot(7); }
+void APlayerCharacter::CastSkillNine() { CastSkillSlot(8); }
+void APlayerCharacter::CastSkillZero() { CastSkillSlot(9); }
+
+bool APlayerCharacter::CastSkillSlot(const int32 SlotIndex)
+{
+	if (!SkillComponent)
 	{
-		SkillComponent->TryCastSkill(KnownSkillIds[2]);
+		return false;
 	}
+	const UGameInstance* GameInstance = GetGameInstance();
+	const UConfigManager* ConfigManager = GameInstance
+		? GameInstance->GetSubsystem<UConfigManager>() : nullptr;
+	FString SkillCode;
+	FMMOClientActionBarSlot BoundSlot;
+	if (SkillComponent->GetActionBarSlot(SlotIndex, BoundSlot) && ConfigManager)
+	{
+		if (const FYijianSkillDefinition* BoundSkill =
+			ConfigManager->GetYijianSkillConfigByNumericId(BoundSlot.SkillId))
+		{
+			SkillCode = BoundSkill->SkillId;
+		}
+	}
+	if (SkillCode.IsEmpty() && KnownSkillIds.IsValidIndex(SlotIndex))
+	{
+		SkillCode = KnownSkillIds[SlotIndex];
+	}
+	const FYijianSkillDefinition* Skill = ConfigManager
+		? ConfigManager->GetYijianSkillConfig(SkillCode) : nullptr;
+	if (!Skill || Skill->IsPassive())
+	{
+		return false;
+	}
+	if (const UMMONetworkSubsystem* Network = MMONetworkSubsystem.Get();
+		Network && Network->IsConnected() && Network->IsWorldSessionReady())
+	{
+		FMMOClientTargetSpec Target;
+		if (!BuildMMOSkillTarget(*Skill, Target))
+		{
+			UE_LOG(LogTemp, Verbose, TEXT("[MMO] Skill %s has no valid selected target."),
+				*Skill->SkillId);
+			return false;
+		}
+		FString Error;
+		if (!SkillComponent->RequestAuthoritativeSkillCast(
+			Skill->NumericSkillId, Target, Error))
+		{
+			UE_LOG(LogTemp, Verbose, TEXT("[MMO] Skill intent rejected locally: %s"), *Error);
+			return false;
+		}
+		return true;
+	}
+
+	return SkillComponent->TryCastSkill(SkillCode);
+}
+
+bool APlayerCharacter::BuildMMOSkillTarget(
+	const FYijianSkillDefinition& Skill, FMMOClientTargetSpec& OutTarget) const
+{
+	OutTarget = FMMOClientTargetSpec{};
+	if (Skill.TargetMode.Equals(TEXT("Self"), ESearchCase::IgnoreCase)
+		|| Skill.TargetMode.Equals(TEXT("AreaAroundSelf"), ESearchCase::IgnoreCase))
+	{
+		OutTarget.Kind = EMMOClientTargetKind::Self;
+		OutTarget.Location = GetActorLocation();
+		return true;
+	}
+	const bool bFriendlyTarget = Skill.TargetRelation.Equals(
+		TEXT("Friendly"), ESearchCase::IgnoreCase)
+		|| Skill.TargetRelation.Equals(TEXT("NonHostile"), ESearchCase::IgnoreCase)
+		|| Skill.TargetRelation.Equals(TEXT("Party"), ESearchCase::IgnoreCase);
+	if (bFriendlyTarget && (Skill.TargetMode.Equals(TEXT("SingleEntity"), ESearchCase::IgnoreCase)
+		|| Skill.TargetMode.Equals(TEXT("AreaAroundTarget"), ESearchCase::IgnoreCase)))
+	{
+		if (const UMMOClientTargetingSubsystem* Targeting = MMOTargetingSubsystem.Get();
+			Targeting && Targeting->HasCurrentTarget())
+		{
+			const FMMOClientTargetSelection Selection = Targeting->GetCurrentTarget();
+			if (Selection.Entity.Kind == EMMOClientEntityKind::Player
+				&& Selection.Disposition != EMMOClientTargetDisposition::Hostile)
+			{
+				OutTarget.Kind = EMMOClientTargetKind::Entity;
+				OutTarget.Entity = Selection.Entity;
+				OutTarget.Location = Selection.LastKnownLocation;
+				return true;
+			}
+		}
+		const UMMOClientStateSubsystem* ClientState = MMOStateSubsystem.Get();
+		if (!ClientState || !ClientState->HasAuthoritativeState()
+			|| ClientState->GetStateViewRef().Character.EntityId <= 0)
+		{
+			return false;
+		}
+		OutTarget.Kind = EMMOClientTargetKind::Entity;
+		OutTarget.Entity.EntityId = ClientState->GetStateViewRef().Character.EntityId;
+		OutTarget.Entity.Kind = EMMOClientEntityKind::Player;
+		OutTarget.Location = GetActorLocation();
+		return true;
+	}
+	if (Skill.TargetMode.Equals(TEXT("Direction"), ESearchCase::IgnoreCase))
+	{
+		OutTarget.Kind = EMMOClientTargetKind::Direction;
+		OutTarget.Location = GetActorLocation();
+		OutTarget.Direction = GetActorForwardVector();
+		return true;
+	}
+	if (Skill.TargetMode.Equals(TEXT("GroundPoint"), ESearchCase::IgnoreCase))
+	{
+		OutTarget.Kind = EMMOClientTargetKind::GroundPoint;
+		if (const UMMOClientTargetingSubsystem* Targeting = MMOTargetingSubsystem.Get();
+			Targeting && Targeting->HasCurrentTarget())
+		{
+			OutTarget.Location = Targeting->GetCurrentTarget().LastKnownLocation;
+		}
+		else
+		{
+			const FYijianSkillLevelConfig* Level = Skill.GetReferenceLevelDefinition();
+			const float RangeCm = Level ? static_cast<float>(Level->RangeUnits * 100.0) : 0.0f;
+			OutTarget.Location = GetActorLocation() + GetActorForwardVector() * RangeCm;
+		}
+		return true;
+	}
+	if (Skill.TargetMode.Equals(TEXT("None"), ESearchCase::IgnoreCase))
+	{
+		OutTarget.Kind = EMMOClientTargetKind::None;
+		return true;
+	}
+	const UMMOClientTargetingSubsystem* Targeting = MMOTargetingSubsystem.Get();
+	return Targeting && Targeting->BuildCurrentEntityTargetSpec(OutTarget);
+}
+
+void APlayerCharacter::InitializeDefaultSkillActionBar()
+{
+	if (!SkillComponent) return;
+	const UGameInstance* GameInstance = GetGameInstance();
+	const UConfigManager* ConfigManager = GameInstance
+		? GameInstance->GetSubsystem<UConfigManager>() : nullptr;
+	if (!ConfigManager) return;
+	for (int32 SlotIndex = 0; SlotIndex < KnownSkillIds.Num() && SlotIndex < 10; ++SlotIndex)
+	{
+		FMMOClientActionBarSlot Existing;
+		if (SkillComponent->GetActionBarSlot(SlotIndex, Existing)) continue;
+		if (const FYijianSkillDefinition* Skill =
+			ConfigManager->GetYijianSkillConfig(KnownSkillIds[SlotIndex]); Skill && !Skill->IsPassive())
+		{
+			SkillComponent->BindSkillToActionBar(SlotIndex, Skill->NumericSkillId);
+		}
+	}
+}
+
+void APlayerCharacter::HandleMMOSkillCastRequested(const FMMOClientSkillCastIntent& Intent)
+{
+	UMMONetworkSubsystem* Network = MMONetworkSubsystem.Get();
+	if (!Network || Network->RequestSkillCast(Intent.SkillId, Intent.Target) == 0)
+	{
+		UE_LOG(LogTemp, Warning, TEXT("[MMO] Failed to send skill cast: %s"),
+			Network ? *Network->GetLastError() : TEXT("network_unavailable"));
+	}
+}
+
+void APlayerCharacter::HandleMMOSkillCastResult(
+	const mmo::skill_wire::SkillCastWireResult& Result)
+{
+	if (!SkillComponent || !Result.skill_id.isValid()) return;
+	if (Result.request_id.value > static_cast<uint64>(MAX_int64)
+		|| Result.cast_id.value > static_cast<uint64>(MAX_int64)
+		|| Result.caster_entity_id.value > static_cast<uint64>(MAX_int64))
+	{
+		UE_LOG(LogTemp, Error, TEXT("[MMO] Skill result ids exceed the client domain."));
+		return;
+	}
+	const UMMOClientStateSubsystem* ClientState = MMOStateSubsystem.Get();
+	const int64 LocalEntityId = ClientState && ClientState->HasAuthoritativeState()
+		? ClientState->GetStateViewRef().Character.EntityId : 0;
+	if (Result.caster_entity_id.isValid() && LocalEntityId > 0
+		&& static_cast<int64>(Result.caster_entity_id.value) != LocalEntityId)
+	{
+		UE_LOG(LogTemp, Error, TEXT("[MMO] Skill result caster does not match the local character."));
+		return;
+	}
+	if (Result.synthetic_failure)
+	{
+		const FMMOClientSkillCastState CurrentCast =
+			SkillComponent->GetAuthoritativeSkillCastState();
+		if (CurrentCast.RequestId == static_cast<int64>(Result.request_id.value))
+		{
+			SkillComponent->ClearAuthoritativeSkillCastState();
+		}
+		return;
+	}
+	SkillComponent->ApplyAuthoritativeCooldownResult(
+		Result.skill_id.value, Result.skill_ready_at_ms, Result.global_ready_at_ms,
+		Result.server_timestamp_ms,
+		Result.caster_entity_id.isValid() ? Result.remaining_skill_energy : -1);
+	if (AttributeComponent && Result.caster_entity_id.isValid())
+	{
+		AttributeComponent->ApplyAuthoritativeManaCurrent(Result.remaining_skill_energy);
+	}
+	if (Result.phase == mmo::SkillCastPhase::Rejected) return;
+
+	FMMOClientSkillCastState CastState;
+	CastState.CastId = static_cast<int64>(Result.cast_id.value);
+	CastState.RequestId = static_cast<int64>(Result.request_id.value);
+	CastState.Caster.EntityId = static_cast<int64>(Result.caster_entity_id.value);
+	CastState.Caster.Kind = EMMOClientEntityKind::Player;
+	CastState.SkillId = Result.skill_id.value;
+	CastState.SkillLevel = Result.skill_level;
+	if (!ToClientSkillTarget(Result.original_target, CastState.Target))
+	{
+		UE_LOG(LogTemp, Error, TEXT("[MMO] Skill result target context is invalid."));
+		return;
+	}
+	CastState.Phase = static_cast<EMMOClientSkillCastPhase>(Result.phase);
+	CastState.EndReason = static_cast<EMMOClientSkillCastFailureReason>(Result.failure_reason);
+	CastState.StartedAtMs = Result.started_at_ms;
+	CastState.CompletesAtMs = Result.completes_at_ms;
+	CastState.OccurredAtMs = Result.server_timestamp_ms;
+	SkillComponent->ApplyAuthoritativeSkillCastState(CastState);
+}
+
+void APlayerCharacter::HandleMMONetworkStateChanged(
+	const EMMONetworkState OldState, const EMMONetworkState NewState)
+{
+	(void)OldState;
+	if (NewState == EMMONetworkState::Connected || !SkillComponent) return;
+	SkillComponent->ClearAuthoritativeSkillBook();
+	SkillComponent->ClearAuthoritativeSkillCastState();
 }
 
 void APlayerCharacter::Interact()
@@ -636,7 +940,7 @@ void APlayerCharacter::SampleAuthoritativeMovement(const float DeltaSeconds)
 	FMMOClientMovementInputSample Sample;
 	Sample.EntityId = ClientState->GetStateViewRef().Character.EntityId;
 	Sample.ClientSequence = NextMovementInputSequence++;
-	Sample.ClientTimestampMs = UtcNowMs();
+	Sample.ClientTimestampMs = PlayerUtcNowMs();
 	Sample.Location = GetActorLocation();
 	Sample.Rotation = GetActorRotation();
 	Sample.Velocity = GetVelocity();

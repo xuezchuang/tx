@@ -2,6 +2,7 @@
 
 #include "Attributes/AttributeComponent.h"
 #include "Character/PlayerCharacter.h"
+#include "Config/ConfigManager.h"
 #include "Engine/GameInstance.h"
 #include "MMO/MMOClientStateSubsystem.h"
 #include "MMO/MMOClientSocialStateSubsystem.h"
@@ -25,6 +26,45 @@ namespace
 		View.Normalized = View.Maximum > 0.0f
 			? FMath::Clamp(View.Current / View.Maximum, 0.0f, 1.0f) : 0.0f;
 		return View;
+	}
+
+	FMMOClientResourceBarView FindResourceBar(
+		const TArray<FMMOClientResourcePool>& Resources, const EMMOClientResourceType Type)
+	{
+		for (const FMMOClientResourcePool& Resource : Resources)
+		{
+			if (Resource.Type == Type)
+			{
+				return MakeResourceBar(Type,
+					static_cast<float>(Resource.Current),
+					static_cast<float>(Resource.Maximum));
+			}
+		}
+		return MakeResourceBar(Type, 0.0f, 0.0f);
+	}
+
+	FString MakeFriendlyCharacterName(const FString& RawName)
+	{
+		FString Result = RawName;
+		Result.RemoveFromStart(TEXT("BP_"), ESearchCase::IgnoreCase);
+		if (const int32 GeneratedClassSuffix = Result.Find(TEXT("_C"), ESearchCase::IgnoreCase);
+			GeneratedClassSuffix != INDEX_NONE)
+		{
+			Result.LeftInline(GeneratedClassSuffix);
+		}
+		Result.ReplaceInline(TEXT("PlayerCharacter"), TEXT(""), ESearchCase::IgnoreCase);
+		Result.ReplaceInline(TEXT("_"), TEXT(" "));
+		Result.TrimStartAndEndInline();
+		bool bHasNameCharacter = false;
+		for (const TCHAR Character : Result)
+		{
+			if (!FChar::IsDigit(Character) && !FChar::IsWhitespace(Character))
+			{
+				bHasNameCharacter = true;
+				break;
+			}
+		}
+		return bHasNameCharacter ? Result.Left(20) : TEXT("Player");
 	}
 }
 
@@ -74,6 +114,75 @@ bool UMMOClientViewModelLibrary::BuildCharacterHudView(
 		OutView.CurrentTarget = Targeting->GetCurrentTarget();
 	}
 	OutView.bValid = true;
+	return true;
+}
+
+bool UMMOClientViewModelLibrary::BuildPlayerUnitStatusView(
+	const APlayerCharacter* Player, FMMOClientUnitStatusView& OutView)
+{
+	OutView = FMMOClientUnitStatusView{};
+	FMMOClientCharacterHudView CharacterView;
+	if (!BuildCharacterHudView(Player, 0, CharacterView)) return false;
+
+	OutView.bValid = true;
+	OutView.EntityId = CharacterView.Character.EntityId;
+	OutView.DisplayName = MakeFriendlyCharacterName(CharacterView.Character.CharacterName);
+	OutView.Level = CharacterView.Character.Level;
+	OutView.Health = CharacterView.Health;
+	OutView.Mana = CharacterView.Mana;
+	OutView.Stamina = CharacterView.Stamina;
+	OutView.bShowMana = CharacterView.Mana.Maximum > 0.0f;
+	OutView.bShowStamina = CharacterView.Stamina.Maximum > 0.0f;
+	OutView.Disposition = EMMOClientTargetDisposition::Friendly;
+
+	const UGameInstance* GameInstance = Player ? Player->GetGameInstance() : nullptr;
+	const UMMOCombatStateSubsystem* CombatState = GameInstance
+		? GameInstance->GetSubsystem<UMMOCombatStateSubsystem>() : nullptr;
+	if (CombatState && OutView.EntityId > 0)
+	{
+		OutView.StatusEffects = CombatState->GetStatusEffectsForTarget(OutView.EntityId);
+	}
+	return true;
+}
+
+bool UMMOClientViewModelLibrary::BuildTargetUnitStatusView(
+	const APlayerCharacter* Player, FMMOClientUnitStatusView& OutView)
+{
+	OutView = FMMOClientUnitStatusView{};
+	const UGameInstance* GameInstance = Player ? Player->GetGameInstance() : nullptr;
+	const UMMOClientTargetingSubsystem* Targeting = GameInstance
+		? GameInstance->GetSubsystem<UMMOClientTargetingSubsystem>() : nullptr;
+	const FMMOClientTargetSelection Selection = Targeting
+		? Targeting->GetCurrentTarget() : FMMOClientTargetSelection{};
+	if (!Selection.bValid || Selection.Entity.EntityId <= 0) return false;
+
+	OutView.bValid = true;
+	OutView.EntityId = Selection.Entity.EntityId;
+	OutView.Disposition = Selection.Disposition;
+	OutView.DisplayName = FString::Printf(TEXT("Target %lld"), OutView.EntityId);
+
+	const UMMOCombatStateSubsystem* CombatState = GameInstance
+		? GameInstance->GetSubsystem<UMMOCombatStateSubsystem>() : nullptr;
+	if (Selection.Entity.Kind == EMMOClientEntityKind::Monster && CombatState)
+	{
+		FMMOClientMonsterInstance Monster;
+		if (!CombatState->FindMonster(OutView.EntityId, Monster)) return false;
+		OutView.Level = Monster.Level;
+		OutView.Health = FindResourceBar(Monster.Resources, EMMOClientResourceType::Health);
+		OutView.Mana = FindResourceBar(Monster.Resources, EMMOClientResourceType::Mana);
+		OutView.Stamina = FindResourceBar(Monster.Resources, EMMOClientResourceType::Stamina);
+		OutView.bShowMana = OutView.Mana.Maximum > 0.0f;
+		OutView.bShowStamina = false;
+		OutView.StatusEffects = CombatState->GetStatusEffectsForTarget(OutView.EntityId);
+
+		const UConfigManager* ConfigManager = GameInstance->GetSubsystem<UConfigManager>();
+		const FMonsterConfigRow* MonsterConfig = ConfigManager
+			? ConfigManager->GetMonsterConfig(FString::Printf(TEXT("%lld"), Monster.DefinitionId))
+			: nullptr;
+		OutView.DisplayName = MonsterConfig && !MonsterConfig->DisplayName.IsEmpty()
+			? MonsterConfig->DisplayName
+			: FString::Printf(TEXT("Monster %lld"), Monster.DefinitionId);
+	}
 	return true;
 }
 

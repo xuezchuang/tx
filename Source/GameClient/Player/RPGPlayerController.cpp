@@ -2,19 +2,9 @@
 
 #include "InputCoreTypes.h"
 #include "UI/SkillPanelWidget.h"
-#include "UObject/ConstructorHelpers.h"
 
 ARPGPlayerController::ARPGPlayerController()
 {
-	static ConstructorHelpers::FClassFinder<USkillPanelWidget> SkillPanelBPClass(TEXT("/Game/UI/WBP_SkillPanel"));
-	if (SkillPanelBPClass.Succeeded())
-	{
-		SkillPanelWidgetClass = SkillPanelBPClass.Class;
-	}
-	else
-	{
-		SkillPanelWidgetClass = USkillPanelWidget::StaticClass();
-	}
 }
 
 void ARPGPlayerController::BeginPlay()
@@ -53,7 +43,19 @@ void ARPGPlayerController::ShowSkillPanel()
 		TSubclassOf<USkillPanelWidget> WidgetClass = SkillPanelWidgetClass;
 		if (!WidgetClass)
 		{
-			WidgetClass = USkillPanelWidget::StaticClass();
+			static const FSoftClassPath ComposedSkillPanelPath(
+				TEXT("/Game/GameClient/UI/Skills/Widgets/"
+					"WBP_SkillPanel_Composed.WBP_SkillPanel_Composed_C"));
+			WidgetClass = Cast<UClass>(ComposedSkillPanelPath.TryLoad());
+		}
+		if (!WidgetClass)
+		{
+			UE_LOG(
+				LogTemp,
+				Error,
+				TEXT("[RPG] Missing composed skill panel Widget Blueprint: "
+					"/Game/GameClient/UI/Skills/Widgets/WBP_SkillPanel_Composed"));
+			return;
 		}
 		SkillPanelWidget = CreateWidget<USkillPanelWidget>(this, WidgetClass);
 		if (SkillPanelWidget)

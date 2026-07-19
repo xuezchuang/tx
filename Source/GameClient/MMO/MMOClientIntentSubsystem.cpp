@@ -6,11 +6,31 @@
 #include "MMO/MMOClientEconomyStateSubsystem.h"
 #include "MMO/MMOClientSocialStateSubsystem.h"
 #include "MMO/MMOWorldInteractionStateSubsystem.h"
+#include "MMO/Runtime/MMOClientBusinessTypes.h"
+#include "MMO/Runtime/MMOClientCommandSubsystem.h"
+#include "Misc/Crc.h"
+#include "StructUtils/InstancedStruct.h"
 
 namespace
 {
 	constexpr int32 MaximumClaimEntriesPerRequest = 128;
 	constexpr int32 MaximumTransactionQuantity = 1'000'000;
+}
+
+void UMMOClientIntentSubsystem::Initialize(FSubsystemCollectionBase& Collection)
+{
+	Super::Initialize(Collection);
+	Collection.InitializeDependency<UMMOClientCommandSubsystem>();
+	CommandSubsystem = GetGameInstance()
+		? GetGameInstance()->GetSubsystem<UMMOClientCommandSubsystem>()
+		: nullptr;
+}
+
+void UMMOClientIntentSubsystem::Deinitialize()
+{
+	CommandSubsystem.Reset();
+	LastAcceptedOperationId = 0;
+	Super::Deinitialize();
 }
 
 bool UMMOClientIntentSubsystem::RequestNpcInteraction(
@@ -21,6 +41,8 @@ bool UMMOClientIntentSubsystem::RequestNpcInteraction(
 		|| !ValidateNpc(NpcEntityId, OutError)) return false;
 	FMMOClientNpcInteractionIntent Intent;
 	Intent.NpcEntityId = NpcEntityId;
+	if (!SubmitIntent(FMMOClientFeatureIds::World, FMMOClientCommandNames::InteractNpc,
+		FInstancedStruct::Make(Intent), Intent.ClientOperationId, OutError)) return false;
 	OnNpcInteractionRequested.Broadcast(Intent);
 	OutError.Reset();
 	return true;
@@ -52,6 +74,8 @@ bool UMMOClientIntentSubsystem::RequestOpenLoot(
 	}
 	FMMOClientOpenLootIntent Intent;
 	Intent.LootInstanceId = LootInstanceId;
+	if (!SubmitIntent(FMMOClientFeatureIds::World, FMMOClientCommandNames::OpenLoot,
+		FInstancedStruct::Make(Intent), Intent.ClientOperationId, OutError)) return false;
 	OnOpenLootRequested.Broadcast(Intent);
 	OutError.Reset();
 	return true;
@@ -99,6 +123,8 @@ bool UMMOClientIntentSubsystem::RequestClaimLoot(
 	FMMOClientClaimLootIntent Intent;
 	Intent.LootInstanceId = LootInstanceId;
 	Intent.EntryInstanceIds = EntryInstanceIds;
+	if (!SubmitIntent(FMMOClientFeatureIds::World, FMMOClientCommandNames::ClaimLoot,
+		FInstancedStruct::Make(Intent), Intent.ClientOperationId, OutError)) return false;
 	OnClaimLootRequested.Broadcast(Intent);
 	OutError.Reset();
 	return true;
@@ -112,6 +138,8 @@ bool UMMOClientIntentSubsystem::RequestOpenShop(
 		|| !ValidateNpc(NpcEntityId, OutError)) return false;
 	FMMOClientOpenShopIntent Intent;
 	Intent.NpcEntityId = NpcEntityId;
+	if (!SubmitIntent(FMMOClientFeatureIds::World, FMMOClientCommandNames::OpenShop,
+		FInstancedStruct::Make(Intent), Intent.ClientOperationId, OutError)) return false;
 	OnOpenShopRequested.Broadcast(Intent);
 	OutError.Reset();
 	return true;
@@ -157,6 +185,8 @@ bool UMMOClientIntentSubsystem::RequestBuyShopOffer(
 	Intent.ShopId = ShopId;
 	Intent.OfferId = OfferId;
 	Intent.Quantity = Quantity;
+	if (!SubmitIntent(FMMOClientFeatureIds::Economy, FMMOClientCommandNames::BuyShopOffer,
+		FInstancedStruct::Make(Intent), Intent.ClientOperationId, OutError)) return false;
 	OnBuyShopOfferRequested.Broadcast(Intent);
 	OutError.Reset();
 	return true;
@@ -191,6 +221,8 @@ bool UMMOClientIntentSubsystem::RequestSellItem(
 	Intent.NpcEntityId = NpcEntityId;
 	Intent.ItemInstanceId = ItemInstanceId;
 	Intent.Quantity = Quantity;
+	if (!SubmitIntent(FMMOClientFeatureIds::Economy, FMMOClientCommandNames::SellItem,
+		FInstancedStruct::Make(Intent), Intent.ClientOperationId, OutError)) return false;
 	OnSellItemRequested.Broadcast(Intent);
 	OutError.Reset();
 	return true;
@@ -219,6 +251,8 @@ bool UMMOClientIntentSubsystem::RequestQuestMutation(
 	Intent.QuestId = QuestId;
 	Intent.Action = Action;
 	Intent.NpcEntityId = NpcEntityId;
+	if (!SubmitIntent(FMMOClientFeatureIds::Gameplay, FMMOClientCommandNames::MutateQuest,
+		FInstancedStruct::Make(Intent), Intent.ClientOperationId, OutError)) return false;
 	OnQuestMutationRequested.Broadcast(Intent);
 	OutError.Reset();
 	return true;
@@ -320,6 +354,8 @@ bool UMMOClientIntentSubsystem::RequestPartyAction(
 	Intent.InviteId = InviteId;
 	Intent.LootRule = LootRule;
 	Intent.LootMasterCharacterId = LootMasterCharacterId;
+	if (!SubmitIntent(FMMOClientFeatureIds::Social, FMMOClientCommandNames::PartyAction,
+		FInstancedStruct::Make(Intent), Intent.ClientOperationId, OutError)) return false;
 	OnPartyActionRequested.Broadcast(Intent);
 	OutError.Reset();
 	return true;
@@ -398,6 +434,8 @@ bool UMMOClientIntentSubsystem::RequestFriendAction(
 	Intent.Action = Action;
 	Intent.TargetCharacterId = TargetCharacterId;
 	Intent.RequestId = RequestId;
+	if (!SubmitIntent(FMMOClientFeatureIds::Social, FMMOClientCommandNames::FriendAction,
+		FInstancedStruct::Make(Intent), Intent.ClientOperationId, OutError)) return false;
 	OnFriendActionRequested.Broadcast(Intent);
 	OutError.Reset();
 	return true;
@@ -476,6 +514,8 @@ bool UMMOClientIntentSubsystem::RequestChatAction(
 	Intent.ChannelKind = ChannelKind;
 	Intent.RecipientCharacterId = RecipientCharacterId;
 	Intent.Text = Text;
+	if (!SubmitIntent(FMMOClientFeatureIds::Community, FMMOClientCommandNames::ChatAction,
+		FInstancedStruct::Make(Intent), Intent.ClientOperationId, OutError)) return false;
 	OnChatActionRequested.Broadcast(Intent);
 	OutError.Reset();
 	return true;
@@ -576,6 +616,8 @@ bool UMMOClientIntentSubsystem::RequestGuildAction(
 	Intent.TargetCharacterId = TargetCharacterId;
 	Intent.InviteId = InviteId;
 	Intent.Text = Text;
+	if (!SubmitIntent(FMMOClientFeatureIds::Community, FMMOClientCommandNames::GuildAction,
+		FInstancedStruct::Make(Intent), Intent.ClientOperationId, OutError)) return false;
 	OnGuildActionRequested.Broadcast(Intent);
 	OutError.Reset();
 	return true;
@@ -705,6 +747,8 @@ bool UMMOClientIntentSubsystem::RequestTradeAction(
 	Intent.Quantity = Quantity;
 	Intent.CurrencyId = CurrencyId;
 	Intent.CurrencyAmount = CurrencyAmount;
+	if (!SubmitIntent(FMMOClientFeatureIds::Economy, FMMOClientCommandNames::TradeAction,
+		FInstancedStruct::Make(Intent), Intent.ClientOperationId, OutError)) return false;
 	OnTradeActionRequested.Broadcast(Intent);
 	OutError.Reset();
 	return true;
@@ -823,6 +867,8 @@ bool UMMOClientIntentSubsystem::RequestMailAction(
 	Intent.CurrencyAmount = CurrencyAmount;
 	Intent.CashOnDeliveryCurrencyId = CashOnDeliveryCurrencyId;
 	Intent.CashOnDeliveryAmount = CashOnDeliveryAmount;
+	if (!SubmitIntent(FMMOClientFeatureIds::Economy, FMMOClientCommandNames::MailAction,
+		FInstancedStruct::Make(Intent), Intent.ClientOperationId, OutError)) return false;
 	OnMailActionRequested.Broadcast(Intent);
 	OutError.Reset();
 	return true;
@@ -916,7 +962,34 @@ bool UMMOClientIntentSubsystem::RequestAuctionAction(
 	Intent.BuyoutPrice = BuyoutPrice;
 	Intent.Query = Query;
 	Intent.PageIndex = PageIndex;
+	if (!SubmitIntent(FMMOClientFeatureIds::Economy, FMMOClientCommandNames::AuctionAction,
+		FInstancedStruct::Make(Intent), Intent.ClientOperationId, OutError)) return false;
 	OnAuctionActionRequested.Broadcast(Intent);
+	OutError.Reset();
+	return true;
+}
+
+bool UMMOClientIntentSubsystem::SubmitIntent(
+	FName FeatureId, FName CommandType, const FInstancedStruct& Payload,
+	int64& OutOperationId, FString& OutError)
+{
+	OutOperationId = 0;
+	UMMOClientCommandSubsystem* Commands = CommandSubsystem.Get();
+	if (!Commands)
+	{
+		OutError = TEXT("command_subsystem_unavailable");
+		return false;
+	}
+	FString PayloadText;
+	const bool bExported = Payload.ExportTextItem(
+		PayloadText, FInstancedStruct(), this, PPF_None, this);
+	const FString CorrelationKey = bExported
+		? FString::Printf(TEXT("%08x"), FCrc::StrCrc32(*PayloadText))
+		: CommandType.ToString();
+	OutOperationId = Commands->SubmitCommand(
+		FeatureId, CommandType, Payload, CorrelationKey, -1.0f, false, OutError);
+	if (OutOperationId <= 0) return false;
+	LastAcceptedOperationId = OutOperationId;
 	OutError.Reset();
 	return true;
 }

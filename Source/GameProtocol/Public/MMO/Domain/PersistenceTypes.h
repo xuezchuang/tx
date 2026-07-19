@@ -44,6 +44,7 @@ namespace mmo
 		CharacterId character_id{};
 		std::uint64_t revision{};
 		std::vector<SkillCooldownState> cooldowns{};
+		TimestampMs global_ready_at_ms{};
 	};
 
 	struct StatusEffectCollectionState

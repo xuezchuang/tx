@@ -417,6 +417,9 @@ struct GAMEPROTOCOL_API FMMOClientSkillBook
 	int64 CooldownRevision = 0;
 
 	UPROPERTY(BlueprintReadOnly, Category = "MMO|Skill")
+	int64 GlobalCooldownReadyAtMs = 0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "MMO|Skill")
 	TArray<FMMOClientLearnedSkill> LearnedSkills;
 
 	UPROPERTY(BlueprintReadOnly, Category = "MMO|Skill")
@@ -1281,6 +1284,9 @@ struct GAMEPROTOCOL_API FMMOClientNpcInteractionIntent
 	GENERATED_BODY()
 
 	UPROPERTY(BlueprintReadOnly, Category = "MMO|Intent")
+	int64 ClientOperationId = 0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "MMO|Intent")
 	int64 NpcEntityId = 0;
 };
 
@@ -1290,6 +1296,9 @@ struct GAMEPROTOCOL_API FMMOClientOpenLootIntent
 	GENERATED_BODY()
 
 	UPROPERTY(BlueprintReadOnly, Category = "MMO|Intent")
+	int64 ClientOperationId = 0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "MMO|Intent")
 	int64 LootInstanceId = 0;
 };
 
@@ -1297,6 +1306,9 @@ USTRUCT(BlueprintType)
 struct GAMEPROTOCOL_API FMMOClientClaimLootIntent
 {
 	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadOnly, Category = "MMO|Intent")
+	int64 ClientOperationId = 0;
 
 	UPROPERTY(BlueprintReadOnly, Category = "MMO|Intent")
 	int64 LootInstanceId = 0;
@@ -1311,6 +1323,9 @@ struct GAMEPROTOCOL_API FMMOClientOpenShopIntent
 	GENERATED_BODY()
 
 	UPROPERTY(BlueprintReadOnly, Category = "MMO|Intent")
+	int64 ClientOperationId = 0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "MMO|Intent")
 	int64 NpcEntityId = 0;
 };
 
@@ -1318,6 +1333,9 @@ USTRUCT(BlueprintType)
 struct GAMEPROTOCOL_API FMMOClientBuyShopOfferIntent
 {
 	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadOnly, Category = "MMO|Intent")
+	int64 ClientOperationId = 0;
 
 	UPROPERTY(BlueprintReadOnly, Category = "MMO|Intent")
 	int64 NpcEntityId = 0;
@@ -1338,6 +1356,9 @@ struct GAMEPROTOCOL_API FMMOClientSellItemIntent
 	GENERATED_BODY()
 
 	UPROPERTY(BlueprintReadOnly, Category = "MMO|Intent")
+	int64 ClientOperationId = 0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "MMO|Intent")
 	int64 NpcEntityId = 0;
 
 	UPROPERTY(BlueprintReadOnly, Category = "MMO|Intent")
@@ -1351,6 +1372,9 @@ USTRUCT(BlueprintType)
 struct GAMEPROTOCOL_API FMMOClientQuestMutationIntent
 {
 	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadOnly, Category = "MMO|Intent")
+	int64 ClientOperationId = 0;
 
 	UPROPERTY(BlueprintReadOnly, Category = "MMO|Intent")
 	int64 QuestId = 0;

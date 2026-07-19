@@ -1,7 +1,9 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "MMO/Client/MMOClientTypes.h"
 #include "MMO/Domain/CharacterBootstrapTypes.h"
+#include "MMO/Domain/SkillWireProtocol.h"
 #include "Subsystems/GameInstanceSubsystem.h"
 #include "Tickable.h"
 #include "MMONetworkSubsystem.generated.h"
@@ -27,6 +29,8 @@ DECLARE_MULTICAST_DELEGATE_TwoParams(FMMONetworkFrameReceived, uint16, const TAr
 DECLARE_MULTICAST_DELEGATE_OneParam(FMMONetworkFailure, const FString&);
 DECLARE_MULTICAST_DELEGATE_OneParam(FMMOCharacterBootstrapReceived, const mmo::CharacterBootstrapResult&);
 DECLARE_MULTICAST_DELEGATE_OneParam(FMMOEquipItemResultReceived, const mmo::EquipItemResult&);
+DECLARE_MULTICAST_DELEGATE_OneParam(
+	FMMOSkillCastResultReceived, const mmo::skill_wire::SkillCastWireResult&);
 
 UCLASS()
 class GAMECLIENT_API UMMONetworkSubsystem : public UGameInstanceSubsystem, public FTickableGameObject
@@ -66,6 +70,9 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "MMO|Network")
 	int64 RequestEquipItem(int64 ItemInstanceId, int32 EquipmentSlot);
 
+	UFUNCTION(BlueprintCallable, Category = "MMO|Network")
+	int64 RequestSkillCast(int64 SkillId, const FMMOClientTargetSpec& Target);
+
 	// Set true only after the legacy Gate login and role-load flow succeeds.
 	UFUNCTION(BlueprintCallable, Category = "MMO|Network")
 	bool SetWorldSessionReady(bool bReady);
@@ -90,6 +97,7 @@ public:
 	FMMONetworkFailure OnConnectionFailure;
 	FMMOCharacterBootstrapReceived OnCharacterBootstrapReceived;
 	FMMOEquipItemResultReceived OnEquipItemResultReceived;
+	FMMOSkillCastResultReceived OnSkillCastResultReceived;
 
 private:
 	enum class EEndpointRole : uint8
@@ -103,6 +111,13 @@ private:
 	{
 		uint16 Command = 0;
 		double DeadlineSeconds = 0.0;
+	};
+
+	struct FPendingSkillCast
+	{
+		mmo::SkillCastCommand Command;
+		mmo::CastId CastId;
+		mmo::SkillCastPhase LastPhase = mmo::SkillCastPhase::Uninitialized;
 	};
 
 	bool ConnectEndpoint(const FString& Host, int32 Port, EEndpointRole Role);
@@ -157,6 +172,7 @@ private:
 	uint32 ResolveGeneration = 0;
 	uint64 NextRequestId = 1;
 	TMap<uint64, FPendingDomainRequest> PendingDomainRequests;
+	TMap<uint64, FPendingSkillCast> PendingSkillCasts;
 	bool bInitialized = false;
 	bool bManualDisconnect = false;
 	bool bHandshakeSmokeTest = false;

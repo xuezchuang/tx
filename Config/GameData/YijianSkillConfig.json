@@ -1,0 +1,762 @@
+{
+  "SchemaVersion": 1,
+  "Faction": "Yijian",
+  "Skills": [
+    {
+      "NumericSkillId": 11001,
+      "SkillId": "skill_tianhui_xuanyan",
+      "LegacySkillIndex": 0,
+      "DisplayName": "炫炎",
+      "SchoolId": "TianhuiYunwujian",
+      "SchoolName": "天回云舞剑",
+      "Order": 1,
+      "Category": "Active",
+      "TargetMode": "SingleEntity",
+      "TargetRelation": "Hostile",
+      "RequiredWeaponTag": "weapon.sword",
+      "ExclusiveGroup": "",
+      "IconTexturePath": "/Game/Placeholder/SkillIcons/T_Skill_Tianhui_Xuanyan.T_Skill_Tianhui_Xuanyan",
+      "Description": "武功。攻击增加8～14，附加27点火系伤害，并以状态命中力75尝试施加2级盲目3秒；盲目使命中力下降42。",
+      "ReferenceLevel": 2,
+      "ReferenceLevelConfirmed": true,
+      "ImplementationState": "Preview",
+      "Levels": [
+        {
+          "Level": 2,
+          "SkillEnergyCost": 5,
+          "CastTimeMs": 0,
+          "CooldownMs": 1000,
+          "GlobalCooldownMs": 1000,
+          "RangeUnits": 4,
+          "RadiusUnits": 0,
+          "PowerPercent": 20,
+          "DamageValuesFinal": false,
+          "Effects": [
+            {"EffectId":"xuanyan_slash_damage","EffectType":"Damage","Trigger":"OnImpact","Target":"SelectedTarget","DamageType":"Slash","MinValue":8,"MaxValue":14,"Value":0,"SecondaryValue":0,"Percent":0,"ProcChance":0,"StatusId":"","StatusLevel":0,"StatusHitRating":0,"DurationMs":0,"IntervalMs":0,"TickCount":0,"MaxTargets":1,"DispelCount":0,"Notes":"武功攻击增加值；最终伤害公式待定。"},
+            {"EffectId":"xuanyan_fire_damage","EffectType":"Damage","Trigger":"OnImpact","Target":"SelectedTarget","DamageType":"Fire","MinValue":27,"MaxValue":27,"Value":27,"SecondaryValue":0,"Percent":0,"ProcChance":0,"StatusId":"","StatusLevel":0,"StatusHitRating":0,"DurationMs":0,"IntervalMs":0,"TickCount":0,"MaxTargets":1,"DispelCount":0,"Notes":"附加火系伤害；最终伤害公式待定。"},
+            {"EffectId":"xuanyan_blind","EffectType":"ApplyStatus","Trigger":"OnImpact","Target":"SelectedTarget","DamageType":"None","MinValue":0,"MaxValue":0,"Value":-42,"SecondaryValue":0,"Percent":0,"ProcChance":1.0,"StatusId":"status_yijian_blind","StatusLevel":2,"StatusHitRating":75,"DurationMs":3000,"IntervalMs":0,"TickCount":0,"MaxTargets":1,"DispelCount":0,"Notes":"状态命中力75不是75%概率；由服务端命中公式判定。"}
+          ]
+        }
+      ]
+    },
+    {
+      "NumericSkillId": 11002,
+      "SkillId": "skill_tianhui_tingyu",
+      "LegacySkillIndex": 1,
+      "DisplayName": "听雨",
+      "SchoolId": "TianhuiYunwujian",
+      "SchoolName": "天回云舞剑",
+      "Order": 2,
+      "Category": "Active",
+      "TargetMode": "Self",
+      "TargetRelation": "Self",
+      "RequiredWeaponTag": "weapon.sword",
+      "ExclusiveGroup": "",
+      "IconTexturePath": "/Game/Placeholder/SkillIcons/T_Skill_Tianhui_Tingyu.T_Skill_Tianhui_Tingyu",
+      "Description": "真诀。普通攻击附加33点水系伤害，并有20%几率发动缚体；缚体使绝对回避率下降40%。状态持续时间待确认。",
+      "ReferenceLevel": 2,
+      "ReferenceLevelConfirmed": true,
+      "ImplementationState": "Preview",
+      "Levels": [
+        {
+          "Level": 2,
+          "SkillEnergyCost": 20,
+          "CastTimeMs": 1000,
+          "CooldownMs": 30000,
+          "GlobalCooldownMs": 1500,
+          "RangeUnits": 0,
+          "RadiusUnits": 0,
+          "PowerPercent": 0,
+          "DamageValuesFinal": false,
+          "Effects": [
+            {"EffectId":"tingyu_buff","EffectType":"ApplyStatus","Trigger":"OnCastComplete","Target":"Self","DamageType":"None","MinValue":0,"MaxValue":0,"Value":0,"SecondaryValue":0,"Percent":0,"ProcChance":1.0,"StatusId":"status_yijian_tingyu","StatusLevel":0,"StatusHitRating":0,"DurationMs":0,"IntervalMs":0,"TickCount":0,"MaxTargets":1,"DispelCount":0,"Notes":"持续时间未见于截图，0表示未知而非永久。"},
+            {"EffectId":"tingyu_basic_attack_water","EffectType":"Damage","Trigger":"OnBasicAttackWhileStatusActive","Target":"BasicAttackTarget","DamageType":"Water","MinValue":33,"MaxValue":33,"Value":33,"SecondaryValue":0,"Percent":0,"ProcChance":1.0,"StatusId":"status_yijian_tingyu","StatusLevel":0,"StatusHitRating":0,"DurationMs":0,"IntervalMs":0,"TickCount":0,"MaxTargets":1,"DispelCount":0,"Notes":"普通攻击附加水系伤害；最终伤害公式待定。"},
+            {"EffectId":"tingyu_bind_proc","EffectType":"ApplyStatus","Trigger":"OnBasicAttackWhileStatusActive","Target":"BasicAttackTarget","DamageType":"None","MinValue":0,"MaxValue":0,"Value":0,"SecondaryValue":0,"Percent":-40,"ProcChance":0.2,"StatusId":"status_yijian_bind","StatusLevel":0,"StatusHitRating":0,"DurationMs":0,"IntervalMs":0,"TickCount":0,"MaxTargets":1,"DispelCount":0,"Notes":"20%为明确触发率；缚体等级和持续时间待确认。"}
+          ]
+        }
+      ]
+    },
+    {
+      "NumericSkillId": 11003,
+      "SkillId": "skill_tianhui_liufeng",
+      "LegacySkillIndex": 2,
+      "DisplayName": "流风",
+      "SchoolId": "TianhuiYunwujian",
+      "SchoolName": "天回云舞剑",
+      "Order": 3,
+      "Category": "Active",
+      "TargetMode": "SingleEntity",
+      "TargetRelation": "Hostile",
+      "RequiredWeaponTag": "weapon.sword",
+      "ExclusiveGroup": "",
+      "IconTexturePath": "/Game/Placeholder/SkillIcons/T_Skill_Tianhui_Liufeng.T_Skill_Tianhui_Liufeng",
+      "Description": "武功。攻击增加33～55，附加44点风系伤害，并以状态命中力115尝试施加2级郁气6秒。",
+      "ReferenceLevel": 1,
+      "ReferenceLevelConfirmed": true,
+      "ImplementationState": "Preview",
+      "Levels": [
+        {
+          "Level": 1,
+          "SkillEnergyCost": 16,
+          "CastTimeMs": 0,
+          "CooldownMs": 9000,
+          "GlobalCooldownMs": 1500,
+          "RangeUnits": 4,
+          "RadiusUnits": 0,
+          "PowerPercent": 100,
+          "DamageValuesFinal": false,
+          "Effects": [
+            {"EffectId":"liufeng_slash_damage","EffectType":"Damage","Trigger":"OnImpact","Target":"SelectedTarget","DamageType":"Slash","MinValue":33,"MaxValue":55,"Value":0,"SecondaryValue":0,"Percent":0,"ProcChance":0,"StatusId":"","StatusLevel":0,"StatusHitRating":0,"DurationMs":0,"IntervalMs":0,"TickCount":0,"MaxTargets":1,"DispelCount":0,"Notes":"武功攻击增加值；最终伤害公式待定。"},
+            {"EffectId":"liufeng_wind_damage","EffectType":"Damage","Trigger":"OnImpact","Target":"SelectedTarget","DamageType":"Wind","MinValue":44,"MaxValue":44,"Value":44,"SecondaryValue":0,"Percent":0,"ProcChance":0,"StatusId":"","StatusLevel":0,"StatusHitRating":0,"DurationMs":0,"IntervalMs":0,"TickCount":0,"MaxTargets":1,"DispelCount":0,"Notes":"附加风系伤害；最终伤害公式待定。"},
+            {"EffectId":"liufeng_yuqi","EffectType":"ApplyStatus","Trigger":"OnImpact","Target":"SelectedTarget","DamageType":"None","MinValue":0,"MaxValue":0,"Value":31,"SecondaryValue":1500,"Percent":0,"ProcChance":1.0,"StatusId":"status_yijian_yuqi","StatusLevel":2,"StatusHitRating":115,"DurationMs":6000,"IntervalMs":0,"TickCount":0,"MaxTargets":1,"DispelCount":0,"Notes":"状态命中力不是概率；郁气使吟唱增加1.5秒，施法及会心防护下降31。"}
+          ]
+        }
+      ]
+    },
+    {
+      "NumericSkillId": 11004,
+      "SkillId": "skill_tianhui_guiyuan",
+      "LegacySkillIndex": 3,
+      "DisplayName": "归元",
+      "SchoolId": "TianhuiYunwujian",
+      "SchoolName": "天回云舞剑",
+      "Order": 4,
+      "Category": "Active",
+      "TargetMode": "SingleEntity",
+      "TargetRelation": "Hostile",
+      "RequiredWeaponTag": "weapon.sword",
+      "ExclusiveGroup": "",
+      "IconTexturePath": "/Game/Placeholder/SkillIcons/T_Skill_Tianhui_Guiyuan.T_Skill_Tianhui_Guiyuan",
+      "Description": "武功。攻击增加108～180，附加144点元系伤害。",
+      "ReferenceLevel": 1,
+      "ReferenceLevelConfirmed": true,
+      "ImplementationState": "Preview",
+      "Levels": [
+        {
+          "Level": 1,
+          "SkillEnergyCost": 28,
+          "CastTimeMs": 0,
+          "CooldownMs": 12000,
+          "GlobalCooldownMs": 1500,
+          "RangeUnits": 4,
+          "RadiusUnits": 0,
+          "PowerPercent": 130,
+          "DamageValuesFinal": false,
+          "Effects": [
+            {"EffectId":"guiyuan_slash_damage","EffectType":"Damage","Trigger":"OnImpact","Target":"SelectedTarget","DamageType":"Slash","MinValue":108,"MaxValue":180,"Value":0,"SecondaryValue":0,"Percent":0,"ProcChance":0,"StatusId":"","StatusLevel":0,"StatusHitRating":0,"DurationMs":0,"IntervalMs":0,"TickCount":0,"MaxTargets":1,"DispelCount":0,"Notes":"武功攻击增加值；最终伤害公式待定。"},
+            {"EffectId":"guiyuan_yuan_damage","EffectType":"Damage","Trigger":"OnImpact","Target":"SelectedTarget","DamageType":"Yuan","MinValue":144,"MaxValue":144,"Value":144,"SecondaryValue":0,"Percent":0,"ProcChance":0,"StatusId":"","StatusLevel":0,"StatusHitRating":0,"DurationMs":0,"IntervalMs":0,"TickCount":0,"MaxTargets":1,"DispelCount":0,"Notes":"附加元系伤害；最终伤害公式待定。"}
+          ]
+        }
+      ]
+    },
+    {
+      "NumericSkillId": 11005,
+      "SkillId": "skill_tianhui_huanxin",
+      "LegacySkillIndex": 4,
+      "DisplayName": "幻心",
+      "SchoolId": "TianhuiYunwujian",
+      "SchoolName": "天回云舞剑",
+      "Order": 5,
+      "Category": "Active",
+      "TargetMode": "Self",
+      "TargetRelation": "Self",
+      "RequiredWeaponTag": "",
+      "ExclusiveGroup": "",
+      "IconTexturePath": "/Game/Placeholder/SkillIcons/T_Skill_Tianhui_Huanxin.T_Skill_Tianhui_Huanxin",
+      "Description": "奇策。挥砍加成力提升294，回气时间减少25%，物理攻击力增加25%。技能等级、持续时间和装备限制待确认；按未学习技能的下一级预览临时作为1级机制数据，待截图确认后替换。",
+      "ReferenceLevel": 1,
+      "ReferenceLevelConfirmed": false,
+      "ImplementationState": "Preview",
+      "Levels": [
+        {
+          "Level": 1,
+          "SkillEnergyCost": 61,
+          "CastTimeMs": 0,
+          "CooldownMs": 60000,
+          "GlobalCooldownMs": 1000,
+          "RangeUnits": 0,
+          "RadiusUnits": 0,
+          "PowerPercent": 0,
+          "DamageValuesFinal": false,
+          "Effects": [
+            {"EffectId":"huanxin_buff","EffectType":"ApplyStatus","Trigger":"OnCastComplete","Target":"Self","DamageType":"None","MinValue":0,"MaxValue":0,"Value":294,"SecondaryValue":0,"Percent":25,"ProcChance":1.0,"StatusId":"status_yijian_huanxin","StatusLevel":0,"StatusHitRating":0,"DurationMs":0,"IntervalMs":0,"TickCount":0,"MaxTargets":1,"DispelCount":0,"Notes":"Level=1按未学习技能的下一级预览临时录入，并非截图已确认等级；回气缩减25%和物攻增加25%由状态配置表达，持续时间未知，待截图确认后替换。"}
+          ]
+        }
+      ]
+    },
+    {
+      "NumericSkillId": 11006,
+      "SkillId": "skill_tianhui_bingjie",
+      "LegacySkillIndex": 5,
+      "DisplayName": "兵解",
+      "SchoolId": "TianhuiYunwujian",
+      "SchoolName": "天回云舞剑",
+      "Order": 6,
+      "Category": "Active",
+      "TargetMode": "Self",
+      "TargetRelation": "Self",
+      "RequiredWeaponTag": "",
+      "ExclusiveGroup": "ultimate",
+      "IconTexturePath": "/Game/Placeholder/SkillIcons/T_Skill_Tianhui_Bingjie.T_Skill_Tianhui_Bingjie",
+      "Description": "绝技。30秒内所有技能吟唱时间减少50%，法术攻击力增加252～421，远程攻击技能射程增加8；不能与其他绝技共存。技能等级和装备限制待确认；按未学习技能的下一级预览临时作为1级机制数据，待截图确认后替换。",
+      "ReferenceLevel": 1,
+      "ReferenceLevelConfirmed": false,
+      "ImplementationState": "Preview",
+      "Levels": [
+        {
+          "Level": 1,
+          "SkillEnergyCost": 136,
+          "CastTimeMs": 500,
+          "CooldownMs": 180000,
+          "GlobalCooldownMs": 1000,
+          "RangeUnits": 0,
+          "RadiusUnits": 0,
+          "PowerPercent": 0,
+          "DamageValuesFinal": false,
+          "Effects": [
+            {"EffectId":"bingjie_buff","EffectType":"ApplyStatus","Trigger":"OnCastComplete","Target":"Self","DamageType":"None","MinValue":252,"MaxValue":421,"Value":8,"SecondaryValue":0,"Percent":-50,"ProcChance":1.0,"StatusId":"status_yijian_bingjie","StatusLevel":0,"StatusHitRating":0,"DurationMs":30000,"IntervalMs":0,"TickCount":0,"MaxTargets":1,"DispelCount":0,"Notes":"Level=1按未学习技能的下一级预览临时录入，并非截图已确认等级；与ultimate组互斥，待截图确认后替换。"}
+          ]
+        }
+      ]
+    },
+    {
+      "NumericSkillId": 11007,
+      "SkillId": "skill_tianhui_passive",
+      "LegacySkillIndex": -1,
+      "DisplayName": "天回云舞剑",
+      "SchoolId": "TianhuiYunwujian",
+      "SchoolName": "天回云舞剑",
+      "Order": 7,
+      "Category": "Passive",
+      "TargetMode": "None",
+      "TargetRelation": "Self",
+      "RequiredWeaponTag": "weapon.sword",
+      "ExclusiveGroup": "",
+      "IconTexturePath": "/Game/Placeholder/SkillIcons/T_Skill_TianhuiCloudSword.T_Skill_TianhuiCloudSword",
+      "Description": "装备剑类武器时，最小物理攻击力增加6。",
+      "ReferenceLevel": 10,
+      "ReferenceLevelConfirmed": true,
+      "ImplementationState": "Preview",
+      "Levels": [
+        {
+          "Level": 10,
+          "SkillEnergyCost": 0,
+          "CastTimeMs": 0,
+          "CooldownMs": 0,
+          "GlobalCooldownMs": 0,
+          "RangeUnits": 0,
+          "RadiusUnits": 0,
+          "PowerPercent": 0,
+          "DamageValuesFinal": false,
+          "Effects": [
+            {"EffectId":"tianhui_passive_min_physical_attack","EffectType":"ApplyStatus","Trigger":"WhileWeaponRequirementMet","Target":"Self","DamageType":"None","MinValue":0,"MaxValue":0,"Value":6,"SecondaryValue":0,"Percent":0,"ProcChance":1.0,"StatusId":"status_yijian_tianhui_passive","StatusLevel":10,"StatusHitRating":0,"DurationMs":0,"IntervalMs":0,"TickCount":0,"MaxTargets":1,"DispelCount":0,"Notes":"被动效果，仅装备剑时生效。"}
+          ]
+        }
+      ]
+    },
+    {
+      "NumericSkillId": 11101,
+      "SkillId": "skill_daosheng_fire",
+      "LegacySkillIndex": 6,
+      "DisplayName": "道生火",
+      "SchoolId": "Yujianshu",
+      "SchoolName": "御剑术",
+      "Order": 1,
+      "Category": "Active",
+      "TargetMode": "SingleEntity",
+      "TargetRelation": "Hostile",
+      "RequiredWeaponTag": "weapon.sword_box",
+      "ExclusiveGroup": "",
+      "IconTexturePath": "/Game/GameClient/UI/Skills/Textures/Yujianshu/Icons/T_Skill_Yujianshu_DaoShengHuo_ReferenceStyleV2.T_Skill_Yujianshu_DaoShengHuo_ReferenceStyleV2",
+      "Description": "御剑术。造成23～38点火系伤害，并在20秒内产生30点持续烧伤。烧伤的跳频和30点是总量还是每跳待确认。",
+      "ReferenceLevel": 1,
+      "ReferenceLevelConfirmed": true,
+      "ImplementationState": "Preview",
+      "Levels": [
+        {
+          "Level": 1,
+          "SkillEnergyCost": 16,
+          "CastTimeMs": 0,
+          "CooldownMs": 30000,
+          "GlobalCooldownMs": 1500,
+          "RangeUnits": 30,
+          "RadiusUnits": 0,
+          "PowerPercent": 100,
+          "DamageValuesFinal": false,
+          "Effects": [
+            {"EffectId":"daosheng_fire_damage","EffectType":"Damage","Trigger":"OnImpact","Target":"SelectedTarget","DamageType":"Fire","MinValue":23,"MaxValue":38,"Value":0,"SecondaryValue":0,"Percent":0,"ProcChance":0,"StatusId":"","StatusLevel":0,"StatusHitRating":0,"DurationMs":0,"IntervalMs":0,"TickCount":0,"MaxTargets":1,"DispelCount":0,"Notes":"最终伤害公式待定。"},
+            {"EffectId":"daosheng_burning","EffectType":"ApplyStatus","Trigger":"OnImpact","Target":"SelectedTarget","DamageType":"Fire","MinValue":0,"MaxValue":0,"Value":30,"SecondaryValue":0,"Percent":0,"ProcChance":1.0,"StatusId":"status_yijian_burning","StatusLevel":0,"StatusHitRating":0,"DurationMs":20000,"IntervalMs":0,"TickCount":0,"MaxTargets":1,"DispelCount":0,"Notes":"截图只确认20秒内30点持续烧伤；IntervalMs和TickCount保持0表示未知。"}
+          ]
+        }
+      ]
+    },
+    {
+      "NumericSkillId": 11102,
+      "SkillId": "skill_shangshan_water",
+      "LegacySkillIndex": 7,
+      "DisplayName": "上善若水",
+      "SchoolId": "Yujianshu",
+      "SchoolName": "御剑术",
+      "Order": 2,
+      "Category": "Active",
+      "TargetMode": "AreaAroundTarget",
+      "TargetRelation": "NonHostile",
+      "RequiredWeaponTag": "",
+      "ExclusiveGroup": "",
+      "IconTexturePath": "/Game/GameClient/UI/Skills/Textures/Yujianshu/Icons/T_Skill_Yujianshu_ShangShanRuoShui_ReferenceStyleV2.T_Skill_Yujianshu_ShangShanRuoShui_ReferenceStyleV2",
+      "Description": "对目标周围10米内的非敌方角色施加上善若水，每5秒恢复45点技力。状态持续时间和装备限制待确认。",
+      "ReferenceLevel": 1,
+      "ReferenceLevelConfirmed": true,
+      "ImplementationState": "Preview",
+      "Levels": [
+        {
+          "Level": 1,
+          "SkillEnergyCost": 0,
+          "CastTimeMs": 0,
+          "CooldownMs": 30000,
+          "GlobalCooldownMs": 1500,
+          "RangeUnits": 20,
+          "RadiusUnits": 10,
+          "PowerPercent": 0,
+          "DamageValuesFinal": false,
+          "Effects": [
+            {"EffectId":"shangshan_apply","EffectType":"ApplyStatus","Trigger":"OnCastComplete","Target":"NonHostileInAreaAroundTarget","DamageType":"None","MinValue":0,"MaxValue":0,"Value":0,"SecondaryValue":0,"Percent":0,"ProcChance":1.0,"StatusId":"status_yijian_shangshan","StatusLevel":0,"StatusHitRating":0,"DurationMs":0,"IntervalMs":0,"TickCount":0,"MaxTargets":0,"DispelCount":0,"Notes":"持续时间和最大目标数未知；0不是永久或无限的最终定义。"},
+            {"EffectId":"shangshan_skill_energy_tick","EffectType":"ModifyResource","Trigger":"PeriodicWhileStatusActive","Target":"StatusOwner","DamageType":"None","MinValue":0,"MaxValue":0,"Value":45,"SecondaryValue":0,"Percent":0,"ProcChance":1.0,"StatusId":"status_yijian_shangshan","StatusLevel":0,"StatusHitRating":0,"DurationMs":0,"IntervalMs":5000,"TickCount":0,"MaxTargets":0,"DispelCount":0,"Notes":"每5秒恢复45点技力；总跳数随未知持续时间确定。"}
+          ]
+        }
+      ]
+    },
+    {
+      "NumericSkillId": 11103,
+      "SkillId": "skill_yougui_wuwu",
+      "LegacySkillIndex": 8,
+      "DisplayName": "有归于无",
+      "SchoolId": "Yujianshu",
+      "SchoolName": "御剑术",
+      "Order": 3,
+      "Category": "Active",
+      "TargetMode": "SingleEntity",
+      "TargetRelation": "Hostile",
+      "RequiredWeaponTag": "weapon.sword_box",
+      "ExclusiveGroup": "",
+      "IconTexturePath": "/Game/GameClient/UI/Skills/Textures/Yujianshu/Icons/T_Skill_Yujianshu_YouGuiYuWu_ReferenceStyleV2.T_Skill_Yujianshu_YouGuiYuWu_ReferenceStyleV2",
+      "Description": "御剑术。造成72～120点风系伤害，并随机清除目标3个正面状态；16级以下角色适用，高级角色发动率降低。",
+      "ReferenceLevel": 1,
+      "ReferenceLevelConfirmed": true,
+      "ImplementationState": "Preview",
+      "Levels": [
+        {
+          "Level": 1,
+          "SkillEnergyCost": 29,
+          "CastTimeMs": 0,
+          "CooldownMs": 30000,
+          "GlobalCooldownMs": 1500,
+          "RangeUnits": 24,
+          "RadiusUnits": 0,
+          "PowerPercent": 100,
+          "DamageValuesFinal": false,
+          "Effects": [
+            {"EffectId":"yougui_wind_damage","EffectType":"Damage","Trigger":"OnImpact","Target":"SelectedTarget","DamageType":"Wind","MinValue":72,"MaxValue":120,"Value":0,"SecondaryValue":0,"Percent":0,"ProcChance":0,"StatusId":"","StatusLevel":0,"StatusHitRating":0,"DurationMs":0,"IntervalMs":0,"TickCount":0,"MaxTargets":1,"DispelCount":0,"Notes":"最终伤害公式待定。"},
+            {"EffectId":"yougui_dispel_beneficial","EffectType":"Dispel","Trigger":"OnImpact","Target":"SelectedTarget","DamageType":"None","MinValue":0,"MaxValue":0,"Value":0,"SecondaryValue":0,"Percent":0,"ProcChance":1.0,"ProcChanceFinal":false,"FullChanceTargetLevelMax":16,"AboveThresholdProcPolicy":"Unknown","StatusId":"","StatusLevel":0,"StatusHitRating":0,"DurationMs":0,"IntervalMs":0,"TickCount":0,"MaxTargets":1,"DispelCount":3,"Notes":"随机清除3个正面状态；16级及以下按截图为完整发动区间，高等级衰减公式未知，因此服务端保持此驱散效果禁用直至补齐公式。"}
+          ]
+        }
+      ]
+    },
+    {
+      "NumericSkillId": 11104,
+      "SkillId": "skill_quze_quan",
+      "LegacySkillIndex": 9,
+      "DisplayName": "曲则全",
+      "SchoolId": "Yujianshu",
+      "SchoolName": "御剑术",
+      "Order": 4,
+      "Category": "Active",
+      "TargetMode": "Self",
+      "TargetRelation": "Self",
+      "RequiredWeaponTag": "",
+      "ExclusiveGroup": "",
+      "IconTexturePath": "/Game/GameClient/UI/Skills/Textures/Yujianshu/Icons/T_Skill_Yujianshu_QuZeQuan_ReferenceStyleV2.T_Skill_Yujianshu_QuZeQuan_ReferenceStyleV2",
+      "Description": "真诀。物理伤害化解力提升112。技能等级、持续时间和装备限制待确认；按未学习技能的下一级预览临时作为1级机制数据，待截图确认后替换。",
+      "ReferenceLevel": 1,
+      "ReferenceLevelConfirmed": false,
+      "ImplementationState": "Preview",
+      "Levels": [
+        {
+          "Level": 1,
+          "SkillEnergyCost": 69,
+          "CastTimeMs": 0,
+          "CooldownMs": 30000,
+          "GlobalCooldownMs": 2000,
+          "RangeUnits": 0,
+          "RadiusUnits": 0,
+          "PowerPercent": 0,
+          "DamageValuesFinal": false,
+          "Effects": [
+            {"EffectId":"quzequan_buff","EffectType":"ApplyStatus","Trigger":"OnCastComplete","Target":"Self","DamageType":"None","MinValue":0,"MaxValue":0,"Value":112,"SecondaryValue":0,"Percent":0,"ProcChance":1.0,"StatusId":"status_yijian_quzequan","StatusLevel":0,"StatusHitRating":0,"DurationMs":0,"IntervalMs":0,"TickCount":0,"MaxTargets":1,"DispelCount":0,"Notes":"Level=1按未学习技能的下一级预览临时录入，并非截图已确认等级；持续时间未知，待截图确认后替换。"}
+          ]
+        }
+      ]
+    },
+    {
+      "NumericSkillId": 11105,
+      "SkillId": "skill_shen_zizai",
+      "LegacySkillIndex": 10,
+      "DisplayName": "身自在",
+      "SchoolId": "Yujianshu",
+      "SchoolName": "御剑术",
+      "Order": 5,
+      "Category": "Active",
+      "TargetMode": "Self",
+      "TargetRelation": "Self",
+      "RequiredWeaponTag": "",
+      "ExclusiveGroup": "qinggong",
+      "IconTexturePath": "/Game/GameClient/UI/Skills/Textures/Yujianshu/Icons/T_Skill_Yujianshu_ShenZiZai_ReferenceStyleV2.T_Skill_Yujianshu_ShenZiZai_ReferenceStyleV2",
+      "Description": "轻功。移动速度提升26%，免疫定身并解除缓速，不触发陷阱，回避力增加98；除浮劲外不能与其他轻功共存。技能等级和持续时间待确认；按未学习技能的下一级预览临时作为1级机制数据，待截图确认后替换。",
+      "ReferenceLevel": 1,
+      "ReferenceLevelConfirmed": false,
+      "ImplementationState": "Preview",
+      "Levels": [
+        {
+          "Level": 1,
+          "SkillEnergyCost": 69,
+          "CastTimeMs": 500,
+          "CooldownMs": 30000,
+          "GlobalCooldownMs": 1500,
+          "RangeUnits": 0,
+          "RadiusUnits": 0,
+          "PowerPercent": 0,
+          "DamageValuesFinal": false,
+          "Effects": [
+            {"EffectId":"shenzizai_remove_slow","EffectType":"RemoveStatus","Trigger":"OnCastComplete","Target":"Self","DamageType":"None","MinValue":0,"MaxValue":0,"Value":0,"SecondaryValue":0,"Percent":0,"ProcChance":1.0,"StatusId":"status_yijian_slow","StatusLevel":0,"StatusHitRating":0,"DurationMs":0,"IntervalMs":0,"TickCount":0,"MaxTargets":1,"DispelCount":0,"Notes":"自动解除缓速。"},
+            {"EffectId":"shenzizai_buff","EffectType":"ApplyStatus","Trigger":"OnCastComplete","Target":"Self","DamageType":"None","MinValue":0,"MaxValue":0,"Value":98,"SecondaryValue":0,"Percent":26,"ProcChance":1.0,"StatusId":"status_yijian_shenzizai","StatusLevel":0,"StatusHitRating":0,"DurationMs":0,"IntervalMs":0,"TickCount":0,"MaxTargets":1,"DispelCount":0,"Notes":"Level=1按未学习技能的下一级预览临时录入，并非截图已确认等级；与qinggong组互斥，但允许浮劲例外；持续时间未知，待截图确认后替换。"}
+          ]
+        }
+      ]
+    },
+    {
+      "NumericSkillId": 11106,
+      "SkillId": "skill_guan_qimiao",
+      "LegacySkillIndex": 11,
+      "DisplayName": "观其妙",
+      "SchoolId": "Yujianshu",
+      "SchoolName": "御剑术",
+      "Order": 6,
+      "Category": "Active",
+      "TargetMode": "Self",
+      "TargetRelation": "Self",
+      "RequiredWeaponTag": "weapon.sword_box",
+      "ExclusiveGroup": "",
+      "IconTexturePath": "/Game/GameClient/UI/Skills/Textures/Yujianshu/Icons/T_Skill_Yujianshu_GuanQiMiao_ReferenceStyleV2.T_Skill_Yujianshu_GuanQiMiao_ReferenceStyleV2",
+      "Description": "45秒内匣中仙剑每5秒自动攻击最近敌人，增加186～310点伤害；每次攻击分别以状态命中力370和925尝试施加3秒混乱及3秒11级缓速。技能等级待确认；按未学习技能的下一级预览临时作为1级机制数据，待截图确认后替换。",
+      "ReferenceLevel": 1,
+      "ReferenceLevelConfirmed": false,
+      "ImplementationState": "Preview",
+      "Levels": [
+        {
+          "Level": 1,
+          "SkillEnergyCost": 129,
+          "CastTimeMs": 0,
+          "CooldownMs": 180000,
+          "GlobalCooldownMs": 1500,
+          "RangeUnits": 0,
+          "RadiusUnits": 0,
+          "PowerPercent": 65,
+          "DamageValuesFinal": false,
+          "Effects": [
+            {"EffectId":"guanqimiao_buff","EffectType":"ApplyStatus","Trigger":"OnCastComplete","Target":"Self","DamageType":"None","MinValue":0,"MaxValue":0,"Value":0,"SecondaryValue":0,"Percent":0,"ProcChance":1.0,"StatusId":"status_yijian_guanqimiao","StatusLevel":0,"StatusHitRating":0,"DurationMs":45000,"IntervalMs":0,"TickCount":0,"MaxTargets":1,"DispelCount":0,"Notes":"Level=1按未学习技能的下一级预览临时录入，并非截图已确认等级；待截图确认后替换。"},
+            {"EffectId":"guanqimiao_auto_damage","EffectType":"Damage","Trigger":"PeriodicNearestHostileWhileStatusActive","Target":"NearestHostile","DamageType":"Unknown","MinValue":186,"MaxValue":310,"Value":0,"SecondaryValue":0,"Percent":0,"ProcChance":1.0,"StatusId":"status_yijian_guanqimiao","StatusLevel":0,"StatusHitRating":0,"DurationMs":45000,"IntervalMs":5000,"TickCount":9,"MaxTargets":1,"DispelCount":0,"Notes":"按45秒/5秒记录9次；首次攻击时点和搜索半径仍待确认。"},
+            {"EffectId":"guanqimiao_confusion","EffectType":"ApplyStatus","Trigger":"OnPeriodicAutoAttackImpact","Target":"NearestHostile","DamageType":"None","MinValue":0,"MaxValue":0,"Value":0,"SecondaryValue":0,"Percent":0,"ProcChance":1.0,"StatusId":"status_yijian_confusion","StatusLevel":0,"StatusHitRating":370,"DurationMs":3000,"IntervalMs":5000,"TickCount":9,"MaxTargets":1,"DispelCount":0,"Notes":"状态命中力370不是370%概率。"},
+            {"EffectId":"guanqimiao_slow","EffectType":"ApplyStatus","Trigger":"OnPeriodicAutoAttackImpact","Target":"NearestHostile","DamageType":"None","MinValue":0,"MaxValue":0,"Value":0,"SecondaryValue":0,"Percent":0,"ProcChance":1.0,"StatusId":"status_yijian_slow","StatusLevel":11,"StatusHitRating":925,"DurationMs":3000,"IntervalMs":5000,"TickCount":9,"MaxTargets":1,"DispelCount":0,"Notes":"状态命中力925不是925%概率；11级缓速数值未显示。"}
+          ]
+        }
+      ]
+    },
+    {
+      "NumericSkillId": 11107,
+      "SkillId": "skill_yujian_art",
+      "LegacySkillIndex": -1,
+      "DisplayName": "御剑术",
+      "SchoolId": "Yujianshu",
+      "SchoolName": "御剑术",
+      "Order": 7,
+      "Category": "Passive",
+      "TargetMode": "None",
+      "TargetRelation": "Self",
+      "RequiredWeaponTag": "",
+      "ExclusiveGroup": "",
+      "IconTexturePath": "/Game/Placeholder/SkillIcons/T_Skill_YujianArt.T_Skill_YujianArt",
+      "Description": "物理防御力增加18。",
+      "ReferenceLevel": 10,
+      "ReferenceLevelConfirmed": true,
+      "ImplementationState": "Preview",
+      "Levels": [
+        {
+          "Level": 10,
+          "SkillEnergyCost": 0,
+          "CastTimeMs": 0,
+          "CooldownMs": 0,
+          "GlobalCooldownMs": 0,
+          "RangeUnits": 0,
+          "RadiusUnits": 0,
+          "PowerPercent": 0,
+          "DamageValuesFinal": false,
+          "Effects": [
+            {"EffectId":"yujian_passive_physical_defense","EffectType":"ApplyStatus","Trigger":"WhileLearned","Target":"Self","DamageType":"None","MinValue":0,"MaxValue":0,"Value":18,"SecondaryValue":0,"Percent":0,"ProcChance":1.0,"StatusId":"status_yijian_yujian_passive","StatusLevel":10,"StatusHitRating":0,"DurationMs":0,"IntervalMs":0,"TickCount":0,"MaxTargets":1,"DispelCount":0,"Notes":"被动效果，截图未显示装备条件。"}
+          ]
+        }
+      ]
+    },
+    {
+      "NumericSkillId": 11201,
+      "SkillId": "skill_sanyang_true_fire",
+      "LegacySkillIndex": 12,
+      "DisplayName": "三阳真火诀",
+      "SchoolId": "XianxinYijianjue",
+      "SchoolName": "仙心奕剑诀",
+      "Order": 1,
+      "Category": "Active",
+      "TargetMode": "AreaAroundTarget",
+      "TargetRelation": "Hostile",
+      "RequiredWeaponTag": "weapon.sword",
+      "ExclusiveGroup": "",
+      "IconTexturePath": "/Game/Placeholder/SkillIcons/T_Skill_SanyangTrueFire.T_Skill_SanyangTrueFire",
+      "Description": "群体火系伤害。每1.5秒燃烧一次，共3次，每次攻击增加24～40，并以状态命中力85尝试施加1级定身1秒。范围半径待确认。",
+      "ReferenceLevel": 1,
+      "ReferenceLevelConfirmed": true,
+      "ImplementationState": "Preview",
+      "Levels": [
+        {
+          "Level": 1,
+          "SkillEnergyCost": 23,
+          "CastTimeMs": 1000,
+          "CooldownMs": 2000,
+          "GlobalCooldownMs": 1500,
+          "RangeUnits": 15,
+          "RadiusUnits": 0,
+          "PowerPercent": 100,
+          "DamageValuesFinal": false,
+          "Effects": [
+            {"EffectId":"sanyang_fire_ticks","EffectType":"Damage","Trigger":"PeriodicAreaAfterCast","Target":"HostilesInAreaAroundTarget","DamageType":"Fire","MinValue":24,"MaxValue":40,"Value":0,"SecondaryValue":0,"Percent":0,"ProcChance":1.0,"StatusId":"","StatusLevel":0,"StatusHitRating":0,"DurationMs":0,"IntervalMs":1500,"TickCount":3,"MaxTargets":0,"DispelCount":0,"Notes":"范围半径、首次燃烧时点和最大目标数待确认；最终伤害公式待定。"},
+            {"EffectId":"sanyang_root","EffectType":"ApplyStatus","Trigger":"OnEachPeriodicDamageImpact","Target":"EachDamagedTarget","DamageType":"None","MinValue":0,"MaxValue":0,"Value":0,"SecondaryValue":0,"Percent":0,"ProcChance":1.0,"StatusId":"status_yijian_rooted","StatusLevel":1,"StatusHitRating":85,"DurationMs":1000,"IntervalMs":1500,"TickCount":3,"MaxTargets":0,"DispelCount":0,"Notes":"状态命中力85不是85%概率；受伤后有50%几率解除定身。"}
+          ]
+        }
+      ]
+    },
+    {
+      "NumericSkillId": 11202,
+      "SkillId": "skill_xianxin_liuhe_hanshui",
+      "LegacySkillIndex": 13,
+      "DisplayName": "六合寒水诀",
+      "SchoolId": "XianxinYijianjue",
+      "SchoolName": "仙心奕剑诀",
+      "Order": 2,
+      "Category": "Active",
+      "TargetMode": "AreaAroundTarget",
+      "TargetRelation": "Hostile",
+      "RequiredWeaponTag": "weapon.sword",
+      "ExclusiveGroup": "",
+      "IconTexturePath": "",
+      "Description": "群体水系伤害。攻击增加20～33，并以状态命中力70尝试施加2级缓速5秒；2级缓速使移动速度下降35%。范围半径待确认。",
+      "ReferenceLevel": 1,
+      "ReferenceLevelConfirmed": true,
+      "ImplementationState": "Preview",
+      "Levels": [
+        {
+          "Level": 1,
+          "SkillEnergyCost": 18,
+          "CastTimeMs": 1000,
+          "CooldownMs": 2000,
+          "GlobalCooldownMs": 1500,
+          "RangeUnits": 24,
+          "RadiusUnits": 0,
+          "PowerPercent": 100,
+          "DamageValuesFinal": false,
+          "Effects": [
+            {"EffectId":"liuhe_water_damage","EffectType":"Damage","Trigger":"OnImpact","Target":"HostilesInAreaAroundTarget","DamageType":"Water","MinValue":20,"MaxValue":33,"Value":0,"SecondaryValue":0,"Percent":0,"ProcChance":0,"StatusId":"","StatusLevel":0,"StatusHitRating":0,"DurationMs":0,"IntervalMs":0,"TickCount":0,"MaxTargets":0,"DispelCount":0,"Notes":"范围半径和最大目标数待确认；最终伤害公式待定。"},
+            {"EffectId":"liuhe_slow","EffectType":"ApplyStatus","Trigger":"OnImpact","Target":"EachDamagedTarget","DamageType":"None","MinValue":0,"MaxValue":0,"Value":0,"SecondaryValue":0,"Percent":-35,"ProcChance":1.0,"StatusId":"status_yijian_slow","StatusLevel":2,"StatusHitRating":70,"DurationMs":5000,"IntervalMs":0,"TickCount":0,"MaxTargets":0,"DispelCount":0,"Notes":"状态命中力70不是70%概率。"}
+          ]
+        }
+      ]
+    },
+    {
+      "NumericSkillId": 11203,
+      "SkillId": "skill_xianxin_wufang_haofeng",
+      "LegacySkillIndex": 14,
+      "DisplayName": "五方浩风诀",
+      "SchoolId": "XianxinYijianjue",
+      "SchoolName": "仙心奕剑诀",
+      "Order": 3,
+      "Category": "Active",
+      "TargetMode": "AreaAroundSelf",
+      "TargetRelation": "Hostile",
+      "RequiredWeaponTag": "weapon.sword",
+      "ExclusiveGroup": "",
+      "IconTexturePath": "",
+      "Description": "对自身周围敌人造成群体风系伤害，攻击增加24～40，并以状态命中力140尝试施加迟钝5秒；迟钝使攻击速度下降50%、技能调息增加1秒。范围半径待确认。",
+      "ReferenceLevel": 1,
+      "ReferenceLevelConfirmed": true,
+      "ImplementationState": "Preview",
+      "Levels": [
+        {
+          "Level": 1,
+          "SkillEnergyCost": 18,
+          "CastTimeMs": 500,
+          "CooldownMs": 2000,
+          "GlobalCooldownMs": 1500,
+          "RangeUnits": 0,
+          "RadiusUnits": 0,
+          "PowerPercent": 100,
+          "DamageValuesFinal": false,
+          "Effects": [
+            {"EffectId":"wufang_wind_damage","EffectType":"Damage","Trigger":"OnCastComplete","Target":"HostilesInAreaAroundSelf","DamageType":"Wind","MinValue":24,"MaxValue":40,"Value":0,"SecondaryValue":0,"Percent":0,"ProcChance":0,"StatusId":"","StatusLevel":0,"StatusHitRating":0,"DurationMs":0,"IntervalMs":0,"TickCount":0,"MaxTargets":0,"DispelCount":0,"Notes":"范围半径和最大目标数待确认；最终伤害公式待定。"},
+            {"EffectId":"wufang_sluggish","EffectType":"ApplyStatus","Trigger":"OnImpact","Target":"EachDamagedTarget","DamageType":"None","MinValue":0,"MaxValue":0,"Value":1000,"SecondaryValue":0,"Percent":-50,"ProcChance":1.0,"StatusId":"status_yijian_sluggish","StatusLevel":0,"StatusHitRating":140,"DurationMs":5000,"IntervalMs":0,"TickCount":0,"MaxTargets":0,"DispelCount":0,"Notes":"Value=1000表示公共调息增加1000毫秒；状态命中力140不是140%概率。"}
+          ]
+        }
+      ]
+    },
+    {
+      "NumericSkillId": 11204,
+      "SkillId": "skill_xianxin_bahuang_disha",
+      "LegacySkillIndex": 15,
+      "DisplayName": "八荒地煞诀",
+      "SchoolId": "XianxinYijianjue",
+      "SchoolName": "仙心奕剑诀",
+      "Order": 4,
+      "Category": "Active",
+      "TargetMode": "SingleEntity",
+      "TargetRelation": "Friendly",
+      "RequiredWeaponTag": "weapon.sword",
+      "ExclusiveGroup": "",
+      "IconTexturePath": "",
+      "Description": "心法。使目标防护属性提升，物理与法术防御提升448，所受不良状态持续时间降低40%，且正面状态在10秒内不会被清除。目标是否允许自身及防护属性精确定义待确认。",
+      "ReferenceLevel": 1,
+      "ReferenceLevelConfirmed": true,
+      "ImplementationState": "Preview",
+      "Levels": [
+        {
+          "Level": 1,
+          "SkillEnergyCost": 70,
+          "CastTimeMs": 0,
+          "CooldownMs": 60000,
+          "GlobalCooldownMs": 1500,
+          "RangeUnits": 15,
+          "RadiusUnits": 0,
+          "PowerPercent": 0,
+          "DamageValuesFinal": false,
+          "Effects": [
+            {"EffectId":"bahuang_buff","EffectType":"ApplyStatus","Trigger":"OnCastComplete","Target":"SelectedFriendlyTarget","DamageType":"None","MinValue":0,"MaxValue":0,"Value":504,"SecondaryValue":448,"Percent":-40,"ProcChance":1.0,"StatusId":"status_yijian_bahuang","StatusLevel":0,"StatusHitRating":0,"DurationMs":10000,"IntervalMs":0,"TickCount":0,"MaxTargets":1,"DispelCount":0,"Notes":"截图文字为定力和施法防护力（会心防护力）+504，括号内属性关系待确认；目标关系也待确认。"}
+          ]
+        }
+      ]
+    },
+    {
+      "NumericSkillId": 11205,
+      "SkillId": "skill_xianxin_qiyao_renhuan",
+      "LegacySkillIndex": 16,
+      "DisplayName": "七曜人寰诀",
+      "SchoolId": "XianxinYijianjue",
+      "SchoolName": "仙心奕剑诀",
+      "Order": 5,
+      "Category": "Active",
+      "TargetMode": "SingleEntity",
+      "TargetRelation": "Hostile",
+      "RequiredWeaponTag": "weapon.sword",
+      "ExclusiveGroup": "",
+      "IconTexturePath": "",
+      "Description": "法术。移除自身定身，瞬向对手并引发小范围元系爆炸，攻击增加293～489，并以状态命中力510尝试施加1级定身2秒。技能等级、最大位移距离和爆炸半径待确认；按未学习技能的下一级预览临时作为1级机制数据，待截图确认后替换。",
+      "ReferenceLevel": 1,
+      "ReferenceLevelConfirmed": false,
+      "ImplementationState": "Preview",
+      "Levels": [
+        {
+          "Level": 1,
+          "SkillEnergyCost": 61,
+          "CastTimeMs": 500,
+          "CooldownMs": 15000,
+          "GlobalCooldownMs": 1500,
+          "RangeUnits": 0,
+          "RadiusUnits": 0,
+          "PowerPercent": 100,
+          "DamageValuesFinal": false,
+          "Effects": [
+            {"EffectId":"qiyao_remove_root","EffectType":"RemoveStatus","Trigger":"OnCastStart","Target":"Self","DamageType":"None","MinValue":0,"MaxValue":0,"Value":0,"SecondaryValue":0,"Percent":0,"ProcChance":1.0,"StatusId":"status_yijian_rooted","StatusLevel":0,"StatusHitRating":0,"DurationMs":0,"IntervalMs":0,"TickCount":0,"MaxTargets":1,"DispelCount":0,"Notes":"截图确认移除自身定身；发生在施法开始或完成待确认。"},
+            {"EffectId":"qiyao_teleport","EffectType":"Teleport","Trigger":"OnCastComplete","Target":"SelectedTarget","DamageType":"None","MinValue":0,"MaxValue":0,"Value":0,"SecondaryValue":0,"Percent":0,"ProcChance":1.0,"StatusId":"","StatusLevel":0,"StatusHitRating":0,"DurationMs":0,"IntervalMs":0,"TickCount":0,"MaxTargets":1,"DispelCount":0,"Notes":"瞬向对手；位移终点规则和最大距离待确认。"},
+            {"EffectId":"qiyao_yuan_damage","EffectType":"Damage","Trigger":"AfterTeleport","Target":"HostilesInSmallAreaAroundTarget","DamageType":"Yuan","MinValue":293,"MaxValue":489,"Value":0,"SecondaryValue":0,"Percent":0,"ProcChance":0,"StatusId":"","StatusLevel":0,"StatusHitRating":0,"DurationMs":0,"IntervalMs":0,"TickCount":0,"MaxTargets":0,"DispelCount":0,"Notes":"Level=1按未学习技能的下一级预览临时录入，并非截图已确认等级；爆炸半径和最大目标数待确认，最终伤害公式待定，待截图确认后替换。"},
+            {"EffectId":"qiyao_root","EffectType":"ApplyStatus","Trigger":"OnImpact","Target":"EachDamagedTarget","DamageType":"None","MinValue":0,"MaxValue":0,"Value":0,"SecondaryValue":0,"Percent":0,"ProcChance":1.0,"StatusId":"status_yijian_rooted","StatusLevel":1,"StatusHitRating":510,"DurationMs":2000,"IntervalMs":0,"TickCount":0,"MaxTargets":0,"DispelCount":0,"Notes":"状态命中力510不是510%概率；受伤后有50%几率解除定身。"}
+          ]
+        }
+      ]
+    },
+    {
+      "NumericSkillId": 11206,
+      "SkillId": "skill_xianxin_jiuxuan_tianyuan",
+      "LegacySkillIndex": 17,
+      "DisplayName": "九玄天元诀",
+      "SchoolId": "XianxinYijianjue",
+      "SchoolName": "仙心奕剑诀",
+      "Order": 6,
+      "Category": "Active",
+      "TargetMode": "AreaAroundTarget",
+      "TargetRelation": "Hostile",
+      "RequiredWeaponTag": "weapon.sword",
+      "ExclusiveGroup": "",
+      "IconTexturePath": "",
+      "Description": "法术。对目标周围半径5米造成元系范围爆炸，攻击增加1915～3192，本次命中增加593。技能等级和最大施法射程待确认；按未学习技能的下一级预览临时作为1级机制数据，待截图确认后替换。",
+      "ReferenceLevel": 1,
+      "ReferenceLevelConfirmed": false,
+      "ImplementationState": "Preview",
+      "Levels": [
+        {
+          "Level": 1,
+          "SkillEnergyCost": 123,
+          "CastTimeMs": 6000,
+          "CooldownMs": 60000,
+          "GlobalCooldownMs": 1500,
+          "RangeUnits": 0,
+          "RadiusUnits": 5,
+          "PowerPercent": 150,
+          "DamageValuesFinal": false,
+          "Effects": [
+            {"EffectId":"jiuxuan_yuan_damage","EffectType":"Damage","Trigger":"OnImpact","Target":"HostilesInAreaAroundTarget","DamageType":"Yuan","MinValue":1915,"MaxValue":3192,"Value":0,"SecondaryValue":0,"Percent":0,"ProcChance":0,"StatusId":"","StatusLevel":0,"StatusHitRating":0,"DurationMs":0,"IntervalMs":0,"TickCount":0,"MaxTargets":0,"DispelCount":0,"Notes":"Level=1按未学习技能的下一级预览临时录入，并非截图已确认等级；半径5米，最大施法射程和最大目标数待确认，最终伤害公式待定，待截图确认后替换。"},
+            {"EffectId":"jiuxuan_hit_bonus","EffectType":"HitBonus","Trigger":"ForThisSkillHitCheck","Target":"Self","DamageType":"None","MinValue":0,"MaxValue":0,"Value":593,"SecondaryValue":0,"Percent":0,"ProcChance":1.0,"StatusId":"","StatusLevel":0,"StatusHitRating":0,"DurationMs":0,"IntervalMs":0,"TickCount":0,"MaxTargets":0,"DispelCount":0,"Notes":"命中增加593仅用于本技能命中判定。"}
+          ]
+        }
+      ]
+    },
+    {
+      "NumericSkillId": 11207,
+      "SkillId": "skill_xianxin_sword_art",
+      "LegacySkillIndex": -1,
+      "DisplayName": "仙心奕剑诀",
+      "SchoolId": "XianxinYijianjue",
+      "SchoolName": "仙心奕剑诀",
+      "Order": 7,
+      "Category": "Passive",
+      "TargetMode": "None",
+      "TargetRelation": "Self",
+      "RequiredWeaponTag": "weapon.sword",
+      "ExclusiveGroup": "",
+      "IconTexturePath": "/Game/Placeholder/SkillIcons/T_Skill_XianxinSwordArt.T_Skill_XianxinSwordArt",
+      "Description": "装备剑类武器时，最大法术攻击力增加16。",
+      "ReferenceLevel": 10,
+      "ReferenceLevelConfirmed": true,
+      "ImplementationState": "Preview",
+      "Levels": [
+        {
+          "Level": 10,
+          "SkillEnergyCost": 0,
+          "CastTimeMs": 0,
+          "CooldownMs": 0,
+          "GlobalCooldownMs": 0,
+          "RangeUnits": 0,
+          "RadiusUnits": 0,
+          "PowerPercent": 0,
+          "DamageValuesFinal": false,
+          "Effects": [
+            {"EffectId":"xianxin_passive_max_spell_attack","EffectType":"ApplyStatus","Trigger":"WhileWeaponRequirementMet","Target":"Self","DamageType":"None","MinValue":0,"MaxValue":0,"Value":16,"SecondaryValue":0,"Percent":0,"ProcChance":1.0,"StatusId":"status_yijian_xianxin_passive","StatusLevel":10,"StatusHitRating":0,"DurationMs":0,"IntervalMs":0,"TickCount":0,"MaxTargets":1,"DispelCount":0,"Notes":"被动效果，仅装备剑时生效。"}
+          ]
+        }
+      ]
+    }
+  ]
+}

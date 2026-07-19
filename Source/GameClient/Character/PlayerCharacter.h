@@ -3,8 +3,12 @@
 #include "CoreMinimal.h"
 #include "Character/BaseCharacter.h"
 #include "InputActionValue.h"
+#include "MMO/Client/MMOClientTypes.h"
 #include "MMO/Client/MMOMovementTypes.h"
 #include "PlayerCharacter.generated.h"
+
+namespace mmo::skill_wire { struct SkillCastWireResult; }
+enum class EMMONetworkState : uint8;
 
 class UCameraComponent;
 class UEquipmentComponent;
@@ -16,8 +20,10 @@ class UMMOCombatStateSubsystem;
 class UMMOCharacterGameplayStateSubsystem;
 class UMMOClientTargetingSubsystem;
 class UMMOClientMovementStateSubsystem;
+class UMMONetworkSubsystem;
 class UQuestComponent;
 class USpringArmComponent;
+struct FYijianSkillDefinition;
 
 UCLASS()
 class GAMECLIENT_API APlayerCharacter : public ABaseCharacter
@@ -39,6 +45,11 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "RPG|Player")
 	UQuestComponent* GetQuestComponent() const { return QuestComponent; }
+
+	const TArray<FString>& GetKnownSkillIds() const { return KnownSkillIds; }
+
+	UFUNCTION(BlueprintCallable, Category = "RPG|Skill")
+	bool CastSkillSlot(int32 SlotIndex);
 
 protected:
 	virtual void BeginPlay() override;
@@ -127,6 +138,9 @@ private:
 	TWeakObjectPtr<UMMOCharacterGameplayStateSubsystem> MMOGameplayStateSubsystem;
 	TWeakObjectPtr<UMMOClientTargetingSubsystem> MMOTargetingSubsystem;
 	TWeakObjectPtr<UMMOClientMovementStateSubsystem> MMOMovementStateSubsystem;
+	TWeakObjectPtr<UMMONetworkSubsystem> MMONetworkSubsystem;
+	FDelegateHandle SkillCastResultHandle;
+	FDelegateHandle NetworkStateChangedHandle;
 
 	void BindMMOClientState();
 	UFUNCTION()
@@ -139,6 +153,12 @@ private:
 	void HandleMMOQuestJournalChanged();
 	UFUNCTION()
 	void HandleMMOLocalMovementCorrection(const FMMOClientMovementCorrection& Correction);
+	UFUNCTION()
+	void HandleMMOSkillCastRequested(const FMMOClientSkillCastIntent& Intent);
+	void HandleMMOSkillCastResult(const mmo::skill_wire::SkillCastWireResult& Result);
+	void HandleMMONetworkStateChanged(EMMONetworkState OldState, EMMONetworkState NewState);
+	bool BuildMMOSkillTarget(const FYijianSkillDefinition& Skill, FMMOClientTargetSpec& OutTarget) const;
+	void InitializeDefaultSkillActionBar();
 	void BuildDefaultInputMapping();
 	void Move(const FInputActionValue& Value);
 	void Look(const FInputActionValue& Value);
@@ -149,6 +169,13 @@ private:
 	void CastSkillOne();
 	void CastSkillTwo();
 	void CastSkillThree();
+	void CastSkillFour();
+	void CastSkillFive();
+	void CastSkillSix();
+	void CastSkillSeven();
+	void CastSkillEight();
+	void CastSkillNine();
+	void CastSkillZero();
 	void Interact();
 	void SelectTarget();
 	void SampleAuthoritativeMovement(float DeltaSeconds);

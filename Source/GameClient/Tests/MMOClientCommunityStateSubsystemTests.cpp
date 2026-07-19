@@ -5,6 +5,7 @@
 #include "MMO/MMOClientStateSubsystem.h"
 #include "MMO/MMOClientViewModelLibrary.h"
 #include "MMO/MMOClientSocialStateSubsystem.h"
+#include "Tests/MMOClientTestCommandAdapter.h"
 #include "Misc/AutomationTest.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -37,6 +38,13 @@ bool FMMOClientCommunityStateTest::RunTest(const FString& Parameters)
 	}
 
 	FString Error;
+	if (!TestTrue(TEXT("Test command adapter registers"),
+		MMOClientTestCommandAdapter::RegisterAll(GameInstance, Error)))
+	{
+		GameInstance->Shutdown();
+		GameInstance->RemoveFromRoot();
+		return false;
+	}
 	mmo::CharacterBootstrapSnapshot Snapshot;
 	Snapshot.account_id = mmo::AccountId{1001};
 	Snapshot.character_id = mmo::CharacterId{2001};

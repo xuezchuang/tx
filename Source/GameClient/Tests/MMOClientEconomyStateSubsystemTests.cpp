@@ -4,6 +4,7 @@
 #include "MMO/MMOClientIntentSubsystem.h"
 #include "MMO/MMOClientStateSubsystem.h"
 #include "MMO/MMOClientViewModelLibrary.h"
+#include "Tests/MMOClientTestCommandAdapter.h"
 #include "Misc/AutomationTest.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -32,6 +33,14 @@ bool FMMOClientEconomyStateTest::RunTest(const FString& Parameters)
 		return false;
 	}
 
+	FString Error;
+	if (!TestTrue(TEXT("Test command adapter registers"),
+		MMOClientTestCommandAdapter::RegisterAll(GameInstance, Error)))
+	{
+		GameInstance->Shutdown();
+		GameInstance->RemoveFromRoot();
+		return false;
+	}
 	mmo::CharacterBootstrapSnapshot Snapshot;
 	Snapshot.account_id = mmo::AccountId{1001};
 	Snapshot.character_id = mmo::CharacterId{2001};
@@ -59,7 +68,6 @@ bool FMMOClientEconomyStateTest::RunTest(const FString& Parameters)
 	mmo::CharacterBootstrapResult Bootstrap;
 	Bootstrap.code = mmo::ResultCode::Success;
 	Bootstrap.snapshot = MoveTemp(Snapshot);
-	FString Error;
 	TestTrue(TEXT("Character fixture applies"),
 		ClientState->ApplyCharacterBootstrap(Bootstrap, Error));
 

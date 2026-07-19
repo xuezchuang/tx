@@ -4,6 +4,7 @@
 #include "MMO/MMOClientIntentSubsystem.h"
 #include "MMO/MMOClientStateSubsystem.h"
 #include "MMO/MMOClientViewModelLibrary.h"
+#include "Tests/MMOClientTestCommandAdapter.h"
 #include "Misc/AutomationTest.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -148,6 +149,13 @@ bool FMMOClientSocialIntentTest::RunTest(const FString& Parameters)
 	Bootstrap.code = mmo::ResultCode::Success;
 	Bootstrap.snapshot = MoveTemp(Snapshot);
 	FString Error;
+	if (!TestTrue(TEXT("Test command adapter registers"),
+		MMOClientTestCommandAdapter::RegisterAll(GameInstance, Error)))
+	{
+		GameInstance->Shutdown();
+		GameInstance->RemoveFromRoot();
+		return false;
+	}
 	TestTrue(TEXT("Character bootstrap applies"),
 		ClientState->ApplyCharacterBootstrap(Bootstrap, Error));
 

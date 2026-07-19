@@ -2,9 +2,12 @@
 Binaries/
 Build/
 Content/
+SourceArt/
 DerivedDataCache/
 Intermediate/
 photo/
+.codex/
+**/__pycache__/
 Saved/
 
 # IDE and local user files

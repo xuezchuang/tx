@@ -14,5 +14,37 @@
     "RespawnDelay": 8.0,
     "ExpReward": 30,
     "DropItemId": "item_potion_small"
+  },
+  {
+    "MonsterId": "monster_skeleton_001",
+    "DisplayName": "骸骨游荡者",
+    "Level": 2,
+    "MaxHealth": 120.0,
+    "MaxMana": 0.0,
+    "Attack": 11.0,
+    "Defense": 3.0,
+    "MoveSpeed": 330.0,
+    "AttackRange": 165.0,
+    "ChaseRange": 1200.0,
+    "AttackCooldown": 1.6,
+    "RespawnDelay": 8.0,
+    "ExpReward": 40,
+    "DropItemId": "item_potion_small"
+  },
+  {
+    "MonsterId": "monster_slime_001",
+    "DisplayName": "青玉史莱姆",
+    "Level": 1,
+    "MaxHealth": 75.0,
+    "MaxMana": 0.0,
+    "Attack": 7.0,
+    "Defense": 1.0,
+    "MoveSpeed": 260.0,
+    "AttackRange": 145.0,
+    "ChaseRange": 900.0,
+    "AttackCooldown": 1.9,
+    "RespawnDelay": 7.0,
+    "ExpReward": 24,
+    "DropItemId": "item_potion_small"
   }
 ]

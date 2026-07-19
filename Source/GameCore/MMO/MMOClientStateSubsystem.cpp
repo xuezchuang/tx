@@ -11,7 +11,7 @@ DEFINE_LOG_CATEGORY_STATIC(LogMMOClientState, Log, All);
 
 namespace
 {
-	bool ToInt64(const std::uint64_t Value, int64& OutValue)
+	bool ToClientStateInt64(const std::uint64_t Value, int64& OutValue)
 	{
 		if (Value > static_cast<std::uint64_t>(MAX_int64)) return false;
 		OutValue = static_cast<int64>(Value);
@@ -283,15 +283,15 @@ bool UMMOClientStateSubsystem::BuildStateView(
 	}
 
 	FMMOClientCharacterSummary& Summary = OutView.Character;
-	if (!ToInt64(InSnapshot.account_id.value, Summary.AccountId)
-		|| !ToInt64(InSnapshot.character_id.value, Summary.CharacterId)
-		|| !ToInt64(InSnapshot.entity_id.value, Summary.EntityId)
+	if (!ToClientStateInt64(InSnapshot.account_id.value, Summary.AccountId)
+		|| !ToClientStateInt64(InSnapshot.character_id.value, Summary.CharacterId)
+		|| !ToClientStateInt64(InSnapshot.entity_id.value, Summary.EntityId)
 		|| !ToInt32(InSnapshot.level, Summary.Level)
-		|| !ToInt64(InSnapshot.experience, Summary.Experience)
-		|| !ToInt64(InSnapshot.character_revision, Summary.CharacterRevision)
-		|| !ToInt64(InSnapshot.item_registry.revision, Summary.ItemRegistryRevision)
-		|| !ToInt64(InSnapshot.inventory.revision, Summary.InventoryRevision)
-		|| !ToInt64(InSnapshot.equipment.revision, Summary.EquipmentRevision))
+		|| !ToClientStateInt64(InSnapshot.experience, Summary.Experience)
+		|| !ToClientStateInt64(InSnapshot.character_revision, Summary.CharacterRevision)
+		|| !ToClientStateInt64(InSnapshot.item_registry.revision, Summary.ItemRegistryRevision)
+		|| !ToClientStateInt64(InSnapshot.inventory.revision, Summary.InventoryRevision)
+		|| !ToClientStateInt64(InSnapshot.equipment.revision, Summary.EquipmentRevision))
 	{
 		OutError = TEXT("bootstrap_value_out_of_client_range");
 		return false;
@@ -305,16 +305,16 @@ bool UMMOClientStateSubsystem::BuildStateView(
 	for (const mmo::ItemInstance& Item : InSnapshot.item_registry.instances)
 	{
 		FMMOClientItemInstance ClientItem;
-		if (!ToInt64(Item.instance_id.value, ClientItem.InstanceId)
-			|| !ToInt64(Item.definition_id.value, ClientItem.DefinitionId)
-			|| !ToInt64(Item.owner_account_id.value, ClientItem.OwnerAccountId)
-			|| !ToInt64(Item.owner_character_id.value, ClientItem.OwnerCharacterId)
-			|| !ToInt64(Item.bound_account_id.value, ClientItem.BoundAccountId)
-			|| !ToInt64(Item.bound_character_id.value, ClientItem.BoundCharacterId)
+		if (!ToClientStateInt64(Item.instance_id.value, ClientItem.InstanceId)
+			|| !ToClientStateInt64(Item.definition_id.value, ClientItem.DefinitionId)
+			|| !ToClientStateInt64(Item.owner_account_id.value, ClientItem.OwnerAccountId)
+			|| !ToClientStateInt64(Item.owner_character_id.value, ClientItem.OwnerCharacterId)
+			|| !ToClientStateInt64(Item.bound_account_id.value, ClientItem.BoundAccountId)
+			|| !ToClientStateInt64(Item.bound_character_id.value, ClientItem.BoundCharacterId)
 			|| !ToInt32(Item.quantity, ClientItem.Quantity)
 			|| !ToInt32(Item.durability.current, ClientItem.CurrentDurability)
 			|| !ToInt32(Item.durability.maximum, ClientItem.MaximumDurability)
-			|| !ToInt64(Item.revision, ClientItem.Revision))
+			|| !ToClientStateInt64(Item.revision, ClientItem.Revision))
 		{
 			OutError = TEXT("item_value_out_of_client_range");
 			return false;
@@ -344,7 +344,7 @@ bool UMMOClientStateSubsystem::BuildStateView(
 			ClientSocket.Index = Socket.index;
 			ClientSocket.Color = static_cast<EMMOClientSocketColor>(Socket.color);
 			ClientSocket.bUnlocked = Socket.unlocked;
-			if (!ToInt64(Socket.inserted_gem_instance_id.value, ClientSocket.InsertedGemInstanceId))
+			if (!ToClientStateInt64(Socket.inserted_gem_instance_id.value, ClientSocket.InsertedGemInstanceId))
 			{
 				OutError = TEXT("socket_item_id_out_of_client_range");
 				return false;
@@ -366,9 +366,9 @@ bool UMMOClientStateSubsystem::BuildStateView(
 	for (const mmo::CharacterInventoryContainerState& Container : InSnapshot.inventory.containers)
 	{
 		FMMOClientInventoryContainer ClientContainer;
-		if (!ToInt64(Container.container_id.value, ClientContainer.ContainerId)
-			|| !ToInt64(Container.backing_item_instance_id.value, ClientContainer.BackingItemInstanceId)
-			|| !ToInt64(Container.revision, ClientContainer.Revision))
+		if (!ToClientStateInt64(Container.container_id.value, ClientContainer.ContainerId)
+			|| !ToClientStateInt64(Container.backing_item_instance_id.value, ClientContainer.BackingItemInstanceId)
+			|| !ToClientStateInt64(Container.revision, ClientContainer.Revision))
 		{
 			OutError = TEXT("container_value_out_of_client_range");
 			return false;
@@ -386,8 +386,8 @@ bool UMMOClientStateSubsystem::BuildStateView(
 			}
 			FMMOClientInventorySlot ClientSlot;
 			ClientSlot.SlotIndex = Slot.slot_index;
-			if (!ToInt64(Slot.item_instance_id.value, ClientSlot.ItemInstanceId)
-				|| !ToInt64((*Item)->definition_id.value, ClientSlot.ItemDefinitionId)
+			if (!ToClientStateInt64(Slot.item_instance_id.value, ClientSlot.ItemInstanceId)
+				|| !ToClientStateInt64((*Item)->definition_id.value, ClientSlot.ItemDefinitionId)
 				|| !ToInt32((*Item)->quantity, ClientSlot.Quantity))
 			{
 				OutError = TEXT("inventory_slot_value_out_of_client_range");
@@ -409,8 +409,8 @@ bool UMMOClientStateSubsystem::BuildStateView(
 		}
 		FMMOClientEquippedItem ClientEquipped;
 		ClientEquipped.Slot = static_cast<EMMOClientEquipmentSlot>(Equipped.slot);
-		if (!ToInt64(Equipped.item_instance_id.value, ClientEquipped.ItemInstanceId)
-			|| !ToInt64((*Item)->definition_id.value, ClientEquipped.ItemDefinitionId))
+		if (!ToClientStateInt64(Equipped.item_instance_id.value, ClientEquipped.ItemInstanceId)
+			|| !ToClientStateInt64((*Item)->definition_id.value, ClientEquipped.ItemDefinitionId))
 		{
 			OutError = TEXT("equipped_item_value_out_of_client_range");
 			return false;

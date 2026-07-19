@@ -7,7 +7,7 @@
 
 namespace
 {
-	int64 UtcNowMs()
+	int64 TargetingUtcNowMs()
 	{
 		const FDateTime Now = FDateTime::UtcNow();
 		return Now.ToUnixTimestamp() * 1000 + Now.GetMillisecond();
@@ -241,6 +241,6 @@ void UMMOClientTargetingSubsystem::CommitTarget(
 	CurrentTarget.Disposition = Disposition;
 	CurrentTarget.LastKnownLocation = Location;
 	CurrentTarget.Distance = FVector::Distance(ViewerLocation, Location);
-	CurrentTarget.SelectedAtMs = UtcNowMs();
+	CurrentTarget.SelectedAtMs = TargetingUtcNowMs();
 	OnCurrentTargetChanged.Broadcast(CurrentTarget);
 }

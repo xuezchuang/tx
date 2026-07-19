@@ -35,6 +35,9 @@ public:
 	UFUNCTION(BlueprintPure, Category = "RPG|Skill")
 	float GetCooldownRemaining(const FString& SkillId) const;
 
+	UFUNCTION(BlueprintPure, Category = "RPG|Skill")
+	float GetGlobalCooldownRemaining() const;
+
 	void ApplyAuthoritativeSkillBook(const FMMOClientSkillBook& NewSkillBook);
 
 	void ClearAuthoritativeSkillBook();
@@ -50,6 +53,19 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "MMO|Skill")
 	float GetAuthoritativeCooldownRemaining(int64 SkillId, int64 ServerNowMs = 0) const;
+
+	UFUNCTION(BlueprintPure, Category = "MMO|Skill")
+	float GetAuthoritativeGlobalCooldownRemaining(int64 ServerNowMs = 0) const;
+
+	UFUNCTION(BlueprintPure, Category = "MMO|Skill")
+	bool HasAuthoritativeSkillEnergy() const { return AuthoritativeRemainingSkillEnergy >= 0; }
+
+	UFUNCTION(BlueprintPure, Category = "MMO|Skill")
+	int32 GetAuthoritativeRemainingSkillEnergy() const { return AuthoritativeRemainingSkillEnergy; }
+
+	void ApplyAuthoritativeCooldownResult(
+		int64 SkillId, int64 SkillReadyAtMs, int64 GlobalReadyAtMs,
+		int64 ServerTimestampMs = 0, int32 RemainingSkillEnergy = -1);
 
 	UFUNCTION(BlueprintCallable, Category = "MMO|Skill")
 	bool BindSkillToActionBar(int32 SlotIndex, int64 SkillId);
@@ -77,6 +93,9 @@ private:
 	UPROPERTY(VisibleAnywhere, Category = "RPG|Skill")
 	TMap<FString, float> CooldownEndTimes;
 
+	UPROPERTY(VisibleAnywhere, Category = "RPG|Skill")
+	float GlobalCooldownEndTime = 0.0f;
+
 	UPROPERTY(VisibleAnywhere, Category = "MMO|Skill")
 	FMMOClientSkillBook AuthoritativeSkillBook;
 
@@ -88,4 +107,12 @@ private:
 
 	UPROPERTY(VisibleAnywhere, Category = "MMO|Skill")
 	bool bAuthoritativeSkillBookActive = false;
+
+	TMap<int64, int64> AuthoritativeSkillReadyAtMs;
+	int64 AuthoritativeGlobalReadyAtMs = 0;
+	int64 AuthoritativeServerTimestampAtSyncMs = 0;
+	double AuthoritativeServerTimestampSyncSeconds = 0.0;
+	int32 AuthoritativeRemainingSkillEnergy = -1;
+
+	int64 ResolveAuthoritativeServerNowMs(int64 ExplicitServerNowMs) const;
 };

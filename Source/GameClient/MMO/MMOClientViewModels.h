@@ -44,6 +44,45 @@ struct GAMECLIENT_API FMMOClientCastBarView
 };
 
 USTRUCT(BlueprintType)
+struct GAMECLIENT_API FMMOClientUnitStatusView
+{
+	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadOnly, Category = "MMO|UI")
+	bool bValid = false;
+
+	UPROPERTY(BlueprintReadOnly, Category = "MMO|UI")
+	int64 EntityId = 0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "MMO|UI")
+	FString DisplayName;
+
+	UPROPERTY(BlueprintReadOnly, Category = "MMO|UI")
+	int32 Level = 1;
+
+	UPROPERTY(BlueprintReadOnly, Category = "MMO|UI")
+	FMMOClientResourceBarView Health;
+
+	UPROPERTY(BlueprintReadOnly, Category = "MMO|UI")
+	FMMOClientResourceBarView Mana;
+
+	UPROPERTY(BlueprintReadOnly, Category = "MMO|UI")
+	FMMOClientResourceBarView Stamina;
+
+	UPROPERTY(BlueprintReadOnly, Category = "MMO|UI")
+	bool bShowMana = false;
+
+	UPROPERTY(BlueprintReadOnly, Category = "MMO|UI")
+	bool bShowStamina = false;
+
+	UPROPERTY(BlueprintReadOnly, Category = "MMO|UI")
+	EMMOClientTargetDisposition Disposition = EMMOClientTargetDisposition::Unknown;
+
+	UPROPERTY(BlueprintReadOnly, Category = "MMO|UI")
+	TArray<FMMOClientStatusEffect> StatusEffects;
+};
+
+USTRUCT(BlueprintType)
 struct GAMECLIENT_API FMMOClientCharacterHudView
 {
 	GENERATED_BODY()

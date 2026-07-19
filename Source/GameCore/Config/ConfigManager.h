@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "Subsystems/GameInstanceSubsystem.h"
 #include "RPGTypes.h"
+#include "Skill/YijianSkillTypes.h"
 #include "ConfigManager.generated.h"
 
 UCLASS()
@@ -25,6 +26,11 @@ public:
 	const FItemConfigRow* GetItemConfig(const FString& ItemId) const;
 	const FEquipmentConfigRow* GetEquipmentConfig(const FString& EquipmentId) const;
 	const FEquipmentConfigRow* GetEquipmentConfigByItemId(const FString& ItemId) const;
+	const FYijianSkillDefinition* GetYijianSkillConfig(const FString& SkillId) const;
+	const FYijianSkillDefinition* GetYijianSkillConfigByNumericId(int64 NumericSkillId) const;
+	const FYijianStatusDefinition* GetYijianStatusConfig(const FString& StatusId) const;
+	TArray<FYijianSkillDefinition> GetYijianSkillsBySchool(const FString& SchoolId) const;
+	const TArray<FYijianSkillDefinition>& GetYijianSkillCatalog() const { return YijianSkillCatalog; }
 
 	UFUNCTION(BlueprintPure, Category = "RPG|Config")
 	bool HasLoadedConfigs() const { return bLoaded; }
@@ -47,6 +53,17 @@ private:
 
 	UPROPERTY()
 	TMap<FString, FString> ItemIdToEquipmentId;
+
+	UPROPERTY()
+	TArray<FYijianSkillDefinition> YijianSkillCatalog;
+
+	UPROPERTY()
+	TMap<FString, FYijianSkillDefinition> YijianSkillsByCode;
+
+	TMap<int64, FString> YijianSkillCodeByNumericId;
+
+	UPROPERTY()
+	TMap<FString, FYijianStatusDefinition> YijianStatusesById;
 
 	bool bLoaded = false;
 };

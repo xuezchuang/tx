@@ -6,16 +6,16 @@
 
 namespace
 {
-	bool ToInt64(const std::uint64_t Value, int64& OutValue)
+	bool ToWorldInt64(const std::uint64_t Value, int64& OutValue)
 	{
 		if (Value > static_cast<std::uint64_t>(MAX_int64)) return false;
 		OutValue = static_cast<int64>(Value);
 		return true;
 	}
 
-	bool ToEntityRef(const mmo::EntityRef& Source, FMMOClientEntityRef& OutValue)
+	bool ToWorldEntityRef(const mmo::EntityRef& Source, FMMOClientEntityRef& OutValue)
 	{
-		if (!ToInt64(Source.id.value, OutValue.EntityId)
+		if (!ToWorldInt64(Source.id.value, OutValue.EntityId)
 			|| static_cast<std::uint8_t>(Source.kind)
 				> static_cast<std::uint8_t>(mmo::EntityKind::Projectile)
 			|| (!Source.id.isValid() && Source.kind != mmo::EntityKind::Unknown))
@@ -43,12 +43,12 @@ namespace
 			Transform.rotation.yaw, Transform.rotation.roll};
 		if (!Source.entity_id.isValid() || !Source.definition_id.isValid()
 			|| Source.revision == 0
-			|| !ToInt64(Source.entity_id.value, OutValue.EntityId)
-			|| !ToInt64(Source.definition_id.value, OutValue.DefinitionId)
-			|| !ToInt64(Source.world_position.map_id.value, OutValue.MapId)
-			|| !ToInt64(Source.world_position.zone_id.value, OutValue.ZoneId)
-			|| !ToInt64(Source.world_position.instance_id.value, OutValue.WorldInstanceId)
-			|| !ToInt64(Source.revision, OutValue.Revision))
+			|| !ToWorldInt64(Source.entity_id.value, OutValue.EntityId)
+			|| !ToWorldInt64(Source.definition_id.value, OutValue.DefinitionId)
+			|| !ToWorldInt64(Source.world_position.map_id.value, OutValue.MapId)
+			|| !ToWorldInt64(Source.world_position.zone_id.value, OutValue.ZoneId)
+			|| !ToWorldInt64(Source.world_position.instance_id.value, OutValue.WorldInstanceId)
+			|| !ToWorldInt64(Source.revision, OutValue.Revision))
 		{
 			OutError = TEXT("npc_identity_or_revision_invalid");
 			return false;
@@ -79,10 +79,10 @@ namespace
 				&& Source.expires_at_ms < Source.created_at_ms)
 			|| static_cast<std::uint8_t>(Source.ownership)
 				> static_cast<std::uint8_t>(mmo::LootOwnership::MasterLoot)
-			|| !ToInt64(Source.loot_instance_id.value, OutValue.LootInstanceId)
-			|| !ToInt64(Source.loot_table_id.value, OutValue.LootTableId)
-			|| !ToEntityRef(Source.source, OutValue.Source)
-			|| !ToInt64(Source.revision, OutValue.Revision))
+			|| !ToWorldInt64(Source.loot_instance_id.value, OutValue.LootInstanceId)
+			|| !ToWorldInt64(Source.loot_table_id.value, OutValue.LootTableId)
+			|| !ToWorldEntityRef(Source.source, OutValue.Source)
+			|| !ToWorldInt64(Source.revision, OutValue.Revision))
 		{
 			OutError = TEXT("loot_identity_or_revision_invalid");
 			return false;
@@ -95,7 +95,7 @@ namespace
 		for (const mmo::CharacterId CharacterId : Source.eligible_characters)
 		{
 			int64 Value = 0;
-			if (!CharacterId.isValid() || !ToInt64(CharacterId.value, Value)
+			if (!CharacterId.isValid() || !ToWorldInt64(CharacterId.value, Value)
 				|| EligibleCharacters.Contains(Value))
 			{
 				OutError = TEXT("loot_eligibility_invalid");
@@ -112,7 +112,7 @@ namespace
 			if (Item.loot_entry_instance_id == 0 || !Item.item_id.isValid()
 				|| Item.loot_entry_instance_id > static_cast<std::uint32_t>(MAX_int32)
 				|| Item.quantity == 0 || Item.quantity > static_cast<std::uint32_t>(MAX_int32)
-				|| !ToInt64(Item.reserved_for_character_id.value, ReservedCharacterId)
+				|| !ToWorldInt64(Item.reserved_for_character_id.value, ReservedCharacterId)
 				|| EntryIds.Contains(Item.loot_entry_instance_id)
 				|| static_cast<std::uint8_t>(Item.state)
 					> static_cast<std::uint8_t>(mmo::LootEntryState::Expired))
@@ -135,7 +135,7 @@ namespace
 			if (Currency.loot_entry_instance_id == 0 || !Currency.currency_id.isValid()
 				|| Currency.loot_entry_instance_id > static_cast<std::uint32_t>(MAX_int32)
 				|| Currency.amount <= 0
-				|| !ToInt64(Currency.reserved_for_character_id.value, ReservedCharacterId)
+				|| !ToWorldInt64(Currency.reserved_for_character_id.value, ReservedCharacterId)
 				|| EntryIds.Contains(Currency.loot_entry_instance_id)
 				|| static_cast<std::uint8_t>(Currency.state)
 					> static_cast<std::uint8_t>(mmo::LootEntryState::Expired))
@@ -159,8 +159,8 @@ namespace
 		FMMOClientShopState& OutValue, FString& OutError)
 	{
 		if (!Source.shop_id.isValid() || Source.revision == 0
-			|| !ToInt64(Source.shop_id.value, OutValue.ShopId)
-			|| !ToInt64(Source.revision, OutValue.Revision))
+			|| !ToWorldInt64(Source.shop_id.value, OutValue.ShopId)
+			|| !ToWorldInt64(Source.revision, OutValue.Revision))
 		{
 			OutError = TEXT("shop_identity_or_revision_invalid");
 			return false;
@@ -190,8 +190,8 @@ namespace
 		FMMOClientShopPurchaseLedger& OutValue, FString& OutError)
 	{
 		if (!Source.character_id.isValid() || Source.revision == 0
-			|| !ToInt64(Source.character_id.value, OutValue.CharacterId)
-			|| !ToInt64(Source.revision, OutValue.Revision))
+			|| !ToWorldInt64(Source.character_id.value, OutValue.CharacterId)
+			|| !ToWorldInt64(Source.revision, OutValue.Revision))
 		{
 			OutError = TEXT("shop_ledger_identity_or_revision_invalid");
 			return false;

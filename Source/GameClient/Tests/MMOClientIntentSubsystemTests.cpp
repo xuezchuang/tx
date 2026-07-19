@@ -3,6 +3,9 @@
 #include "Engine/GameInstance.h"
 #include "MMO/MMOClientStateSubsystem.h"
 #include "MMO/MMOWorldInteractionStateSubsystem.h"
+#include "MMO/Runtime/MMOClientBusinessSubsystem.h"
+#include "MMO/Runtime/MMOClientBusinessTypes.h"
+#include "MMO/Runtime/MMOClientCommandSubsystem.h"
 #include "Misc/AutomationTest.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -15,6 +18,8 @@ namespace
 		UMMOClientStateSubsystem* ClientState = nullptr;
 		UMMOWorldInteractionStateSubsystem* WorldState = nullptr;
 		UMMOClientIntentSubsystem* Intents = nullptr;
+		UMMOClientCommandSubsystem* Commands = nullptr;
+		UMMOClientBusinessSubsystem* Runtime = nullptr;
 
 		~FIntentTestContext()
 		{
@@ -34,9 +39,21 @@ namespace
 		Context.ClientState = Context.GameInstance->GetSubsystem<UMMOClientStateSubsystem>();
 		Context.WorldState = Context.GameInstance->GetSubsystem<UMMOWorldInteractionStateSubsystem>();
 		Context.Intents = Context.GameInstance->GetSubsystem<UMMOClientIntentSubsystem>();
-		if (!Context.ClientState || !Context.WorldState || !Context.Intents)
+		Context.Commands = Context.GameInstance->GetSubsystem<UMMOClientCommandSubsystem>();
+		Context.Runtime = Context.GameInstance->GetSubsystem<UMMOClientBusinessSubsystem>();
+		if (!Context.ClientState || !Context.WorldState || !Context.Intents
+			|| !Context.Commands || !Context.Runtime)
 		{
 			OutError = TEXT("required_test_subsystem_missing");
+			return false;
+		}
+		if (!Context.Runtime->SetRuntimeMode(
+				EMMOClientRuntimeMode::Standalone, OutError)
+			|| !Context.Runtime->NotifyAuthenticationStarted(OutError)
+			|| !Context.Runtime->NotifyAccountAuthenticated(1001, OutError)
+			|| !Context.Runtime->BeginWorldEntry(2001, 1, OutError)
+			|| !Context.Runtime->NotifyWorldReady(3001, OutError))
+		{
 			return false;
 		}
 
@@ -93,7 +110,39 @@ namespace
 		Shop.shop_id = mmo::ShopId{801};
 		Shop.offers.push_back({mmo::ShopOfferId{1}, 8, 0});
 		Shop.revision = 1;
-		return Context.WorldState->ApplyShopSnapshot(Shop, OutError);
+		if (!Context.WorldState->ApplyShopSnapshot(Shop, OutError)) return false;
+
+		const FMMOClientCommandHandler AcceptHandler =
+			FMMOClientCommandHandler::CreateLambda(
+				[](const FMMOClientCommandEnvelope&, FMMOClientError&)
+				{
+					return EMMOClientCommandDispatchResult::AwaitingServer;
+				});
+		const auto Register = [&](FName FeatureId, FName CommandType,
+			const UScriptStruct* PayloadType)
+		{
+			return Context.Commands->RegisterCommandHandler(
+				FeatureId, CommandType, PayloadType, Context.GameInstance,
+				AcceptHandler, OutError);
+		};
+		return Register(FMMOClientFeatureIds::World,
+				FMMOClientCommandNames::InteractNpc,
+				FMMOClientNpcInteractionIntent::StaticStruct())
+			&& Register(FMMOClientFeatureIds::World,
+				FMMOClientCommandNames::OpenLoot,
+				FMMOClientOpenLootIntent::StaticStruct())
+			&& Register(FMMOClientFeatureIds::World,
+				FMMOClientCommandNames::ClaimLoot,
+				FMMOClientClaimLootIntent::StaticStruct())
+			&& Register(FMMOClientFeatureIds::Economy,
+				FMMOClientCommandNames::BuyShopOffer,
+				FMMOClientBuyShopOfferIntent::StaticStruct())
+			&& Register(FMMOClientFeatureIds::Economy,
+				FMMOClientCommandNames::SellItem,
+				FMMOClientSellItemIntent::StaticStruct())
+			&& Register(FMMOClientFeatureIds::Gameplay,
+				FMMOClientCommandNames::MutateQuest,
+				FMMOClientQuestMutationIntent::StaticStruct());
 	}
 }
 
@@ -142,6 +191,8 @@ bool FMMOClientIntentValidationTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Quest abandonment does not require an NPC"),
 		Context.Intents->RequestQuestMutation(301,
 			EMMOClientQuestMutationAction::Abandon, 0, Error));
+	TestTrue(TEXT("Accepted intents expose a tracked client operation"),
+		Context.Intents->GetLastAcceptedOperationId() > 0);
 	return true;
 }
 

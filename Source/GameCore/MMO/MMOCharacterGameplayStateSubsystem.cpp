@@ -2,7 +2,7 @@
 
 namespace
 {
-	bool ToInt64(const std::uint64_t Value, int64& OutValue)
+	bool ToGameplayInt64(const std::uint64_t Value, int64& OutValue)
 	{
 		if (Value > static_cast<std::uint64_t>(MAX_int64)) return false;
 		OutValue = static_cast<int64>(Value);
@@ -13,8 +13,8 @@ namespace
 		FMMOClientSkillBook& OutValue, FString& OutError)
 	{
 		if (!Source.character_id.isValid() || Source.revision == 0
-			|| !ToInt64(Source.character_id.value, OutValue.CharacterId)
-			|| !ToInt64(Source.revision, OutValue.Revision))
+			|| !ToGameplayInt64(Source.character_id.value, OutValue.CharacterId)
+			|| !ToGameplayInt64(Source.revision, OutValue.Revision))
 		{
 			OutError = TEXT("skill_book_identity_or_revision_invalid");
 			return false;
@@ -40,15 +40,17 @@ namespace
 
 	bool BuildCooldowns(const mmo::SkillCooldownCollectionState& Source,
 		TArray<FMMOClientSkillCooldown>& OutCooldowns, int64& OutCharacterId,
-		int64& OutRevision, FString& OutError)
+		int64& OutRevision, int64& OutGlobalReadyAtMs, FString& OutError)
 	{
 		if (!Source.character_id.isValid() || Source.revision == 0
-			|| !ToInt64(Source.character_id.value, OutCharacterId)
-			|| !ToInt64(Source.revision, OutRevision))
+			|| Source.global_ready_at_ms < 0
+			|| !ToGameplayInt64(Source.character_id.value, OutCharacterId)
+			|| !ToGameplayInt64(Source.revision, OutRevision))
 		{
 			OutError = TEXT("skill_cooldown_identity_or_revision_invalid");
 			return false;
 		}
+		OutGlobalReadyAtMs = Source.global_ready_at_ms;
 		TSet<std::uint32_t> SkillIds;
 		for (const mmo::SkillCooldownState& Cooldown : Source.cooldowns)
 		{
@@ -77,8 +79,8 @@ namespace
 		FMMOClientQuestJournal& OutValue, FString& OutError)
 	{
 		if (!Source.character_id.isValid() || Source.revision == 0
-			|| !ToInt64(Source.character_id.value, OutValue.CharacterId)
-			|| !ToInt64(Source.revision, OutValue.Revision))
+			|| !ToGameplayInt64(Source.character_id.value, OutValue.CharacterId)
+			|| !ToGameplayInt64(Source.revision, OutValue.Revision))
 		{
 			OutError = TEXT("quest_journal_identity_or_revision_invalid");
 			return false;
@@ -103,7 +105,7 @@ namespace
 			View.AcceptedAtMs = Quest.accepted_at_ms;
 			View.ExpiresAtMs = Quest.expires_at_ms;
 			View.ReadyToTurnInAtMs = Quest.ready_to_turn_in_at_ms;
-			if (!ToInt64(Quest.revision, View.Revision))
+			if (!ToGameplayInt64(Quest.revision, View.Revision))
 			{
 				OutError = TEXT("quest_revision_out_of_client_range");
 				return false;
@@ -186,6 +188,7 @@ bool UMMOCharacterGameplayStateSubsystem::ApplySkillBook(
 		return false;
 	}
 	View.CooldownRevision = SkillBook.CooldownRevision;
+	View.GlobalCooldownReadyAtMs = SkillBook.GlobalCooldownReadyAtMs;
 	View.Cooldowns = SkillBook.Cooldowns;
 	SkillBook = MoveTemp(View);
 	OnSkillBookChanged.Broadcast();
@@ -199,7 +202,9 @@ bool UMMOCharacterGameplayStateSubsystem::ApplySkillCooldowns(
 	TArray<FMMOClientSkillCooldown> Cooldowns;
 	int64 CharacterId = 0;
 	int64 Revision = 0;
-	if (!BuildCooldowns(Snapshot, Cooldowns, CharacterId, Revision, OutError)) return false;
+	int64 GlobalReadyAtMs = 0;
+	if (!BuildCooldowns(Snapshot, Cooldowns, CharacterId, Revision,
+		GlobalReadyAtMs, OutError)) return false;
 	if (SkillBook.CharacterId != 0 && SkillBook.CharacterId != CharacterId)
 	{
 		OutError = TEXT("skill_cooldown_character_conflict");
@@ -227,6 +232,7 @@ bool UMMOCharacterGameplayStateSubsystem::ApplySkillCooldowns(
 	}
 	SkillBook.CharacterId = CharacterId;
 	SkillBook.CooldownRevision = Revision;
+	SkillBook.GlobalCooldownReadyAtMs = GlobalReadyAtMs;
 	SkillBook.Cooldowns = MoveTemp(Cooldowns);
 	OnSkillBookChanged.Broadcast();
 	OutError.Reset();

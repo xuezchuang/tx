@@ -25,6 +25,14 @@ public:
 		const APlayerCharacter* Player, int64 ServerNowMs, FMMOClientCharacterHudView& OutView);
 
 	UFUNCTION(BlueprintPure, Category = "MMO|UI")
+	static bool BuildPlayerUnitStatusView(
+		const APlayerCharacter* Player, FMMOClientUnitStatusView& OutView);
+
+	UFUNCTION(BlueprintPure, Category = "MMO|UI")
+	static bool BuildTargetUnitStatusView(
+		const APlayerCharacter* Player, FMMOClientUnitStatusView& OutView);
+
+	UFUNCTION(BlueprintPure, Category = "MMO|UI")
 	static bool BuildInventoryPanelView(
 		const UMMOClientStateSubsystem* ClientState, FMMOClientInventoryPanelView& OutView);
 

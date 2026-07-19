@@ -283,6 +283,9 @@ struct GAMEPROTOCOL_API FMMOClientChatIntent
 {
 	GENERATED_BODY()
 
+	UPROPERTY(BlueprintReadOnly, Category = "MMO|Intent")
+	int64 ClientOperationId = 0;
+
 	UPROPERTY(BlueprintReadOnly, Category = "MMO|Chat")
 	EMMOClientChatAction Action = EMMOClientChatAction::Send;
 
@@ -303,6 +306,9 @@ USTRUCT(BlueprintType)
 struct GAMEPROTOCOL_API FMMOClientGuildActionIntent
 {
 	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadOnly, Category = "MMO|Intent")
+	int64 ClientOperationId = 0;
 
 	UPROPERTY(BlueprintReadOnly, Category = "MMO|Guild")
 	EMMOClientGuildAction Action = EMMOClientGuildAction::Invite;

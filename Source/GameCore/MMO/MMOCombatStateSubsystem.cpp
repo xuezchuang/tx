@@ -7,16 +7,16 @@ DEFINE_LOG_CATEGORY_STATIC(LogMMOCombatState, Log, All);
 
 namespace
 {
-	bool ToInt64(const std::uint64_t Value, int64& OutValue)
+	bool ToCombatInt64(const std::uint64_t Value, int64& OutValue)
 	{
 		if (Value > static_cast<std::uint64_t>(MAX_int64)) return false;
 		OutValue = static_cast<int64>(Value);
 		return true;
 	}
 
-	bool ToEntityRef(const mmo::EntityRef& Source, FMMOClientEntityRef& OutValue)
+	bool ToCombatEntityRef(const mmo::EntityRef& Source, FMMOClientEntityRef& OutValue)
 	{
-		return ToInt64(Source.id.value, OutValue.EntityId)
+		return ToCombatInt64(Source.id.value, OutValue.EntityId)
 			&& (Source.id.isValid() || Source.kind == mmo::EntityKind::Unknown)
 			&& static_cast<std::uint8_t>(Source.kind)
 				<= static_cast<std::uint8_t>(mmo::EntityKind::Projectile)
@@ -83,7 +83,7 @@ namespace
 	{
 		if (static_cast<std::uint8_t>(Source.kind)
 			> static_cast<std::uint8_t>(mmo::TargetKind::Direction)
-			|| !ToEntityRef(Source.entity, OutValue.Entity))
+			|| !ToCombatEntityRef(Source.entity, OutValue.Entity))
 		{
 			return false;
 		}
@@ -115,10 +115,10 @@ namespace
 	{
 		if (!Source.cast_id.isValid() || !Source.caster.id.isValid()
 			|| !Source.skill_id.isValid() || Source.skill_level == 0
-			|| !ToInt64(Source.cast_id.value, OutValue.CastId)
-			|| !ToInt64(Source.request_id.value, OutValue.RequestId)
-			|| !ToEntityRef(Source.caster, OutValue.Caster)
-			|| !ToInt64(Source.skill_id.value, OutValue.SkillId)
+			|| !ToCombatInt64(Source.cast_id.value, OutValue.CastId)
+			|| !ToCombatInt64(Source.request_id.value, OutValue.RequestId)
+			|| !ToCombatEntityRef(Source.caster, OutValue.Caster)
+			|| !ToCombatInt64(Source.skill_id.value, OutValue.SkillId)
 			|| !ToTargetSpec(Source.target, OutValue.Target)
 			|| Source.phase == mmo::SkillCastPhase::Uninitialized
 			|| static_cast<std::uint8_t>(Source.phase)
@@ -146,11 +146,11 @@ namespace
 			|| Source.revision == 0
 			|| static_cast<std::uint8_t>(Source.life_state)
 				> static_cast<std::uint8_t>(mmo::MonsterLifeState::Despawning)
-			|| !ToInt64(Source.entity_id.value, OutValue.EntityId)
-			|| !ToInt64(Source.definition_id.value, OutValue.DefinitionId)
-			|| !ToInt64(Source.spawn_id.value, OutValue.SpawnId)
-			|| !ToInt64(Source.revision, OutValue.Revision)
-			|| !ToEntityRef(Source.current_target, OutValue.CurrentTarget))
+			|| !ToCombatInt64(Source.entity_id.value, OutValue.EntityId)
+			|| !ToCombatInt64(Source.definition_id.value, OutValue.DefinitionId)
+			|| !ToCombatInt64(Source.spawn_id.value, OutValue.SpawnId)
+			|| !ToCombatInt64(Source.revision, OutValue.Revision)
+			|| !ToCombatEntityRef(Source.current_target, OutValue.CurrentTarget))
 		{
 			OutError = TEXT("monster_identity_or_revision_invalid");
 			return false;
@@ -256,10 +256,10 @@ bool UMMOCombatStateSubsystem::ApplyDamageEvent(const mmo::DamageEvent& Event, F
 {
 	FMMOClientDamageEvent View;
 	if (!AcceptEventSequence(Event.event_sequence, View.EventSequence, OutError)
-		|| !ToInt64(Event.result.cast_id.value, View.CastId)
-		|| !ToInt64(Event.result.skill_id.value, View.SkillId)
-		|| !ToEntityRef(Event.result.source, View.Source)
-		|| !ToEntityRef(Event.result.target, View.Target)
+		|| !ToCombatInt64(Event.result.cast_id.value, View.CastId)
+		|| !ToCombatInt64(Event.result.skill_id.value, View.SkillId)
+		|| !ToCombatEntityRef(Event.result.source, View.Source)
+		|| !ToCombatEntityRef(Event.result.target, View.Target)
 		|| !IsFiniteNonNegative(Event.result.attempted_amount)
 		|| !IsFiniteNonNegative(Event.result.mitigated_amount)
 		|| !IsFiniteNonNegative(Event.result.absorbed_amount)
@@ -305,10 +305,10 @@ bool UMMOCombatStateSubsystem::ApplyHealingEvent(const mmo::HealingEvent& Event,
 {
 	FMMOClientHealingEvent View;
 	if (!AcceptEventSequence(Event.event_sequence, View.EventSequence, OutError)
-		|| !ToInt64(Event.result.cast_id.value, View.CastId)
-		|| !ToInt64(Event.result.skill_id.value, View.SkillId)
-		|| !ToEntityRef(Event.result.source, View.Source)
-		|| !ToEntityRef(Event.result.target, View.Target)
+		|| !ToCombatInt64(Event.result.cast_id.value, View.CastId)
+		|| !ToCombatInt64(Event.result.skill_id.value, View.SkillId)
+		|| !ToCombatEntityRef(Event.result.source, View.Source)
+		|| !ToCombatEntityRef(Event.result.target, View.Target)
 		|| !IsFiniteNonNegative(Event.result.attempted_amount)
 		|| !IsFiniteNonNegative(Event.result.effective_amount)
 		|| !IsFiniteNonNegative(Event.result.overheal_amount)
@@ -347,10 +347,10 @@ bool UMMOCombatStateSubsystem::ApplyStatusEffectApplied(
 	FMMOClientStatusEffect View;
 	if (!AcceptEventSequence(Event.event_sequence, Sequence, OutError)
 		|| !Event.instance.instance_id.isValid() || !Event.instance.effect_id.isValid()
-		|| !ToInt64(Event.instance.instance_id.value, View.InstanceId)
-		|| !ToInt64(Event.instance.effect_id.value, View.EffectId)
-		|| !ToEntityRef(Event.instance.source, View.Source)
-		|| !ToEntityRef(Event.instance.target, View.Target)
+		|| !ToCombatInt64(Event.instance.instance_id.value, View.InstanceId)
+		|| !ToCombatInt64(Event.instance.effect_id.value, View.EffectId)
+		|| !ToCombatEntityRef(Event.instance.source, View.Source)
+		|| !ToCombatEntityRef(Event.instance.target, View.Target)
 		|| Event.instance.stack_count == 0
 		|| static_cast<std::uint8_t>(Event.instance.lifecycle)
 			> static_cast<std::uint8_t>(mmo::StatusEffectLifecycle::Removed))
@@ -393,9 +393,9 @@ bool UMMOCombatStateSubsystem::ApplyStatusEffectRemoved(
 	FMMOClientEntityRef Target;
 	if (!AcceptEventSequence(Event.event_sequence, Sequence, OutError)
 		|| !Event.instance_id.isValid() || !Event.effect_id.isValid()
-		|| !ToInt64(Event.instance_id.value, InstanceId)
-		|| !ToInt64(Event.effect_id.value, EffectId)
-		|| !ToEntityRef(Event.target, Target))
+		|| !ToCombatInt64(Event.instance_id.value, InstanceId)
+		|| !ToCombatInt64(Event.effect_id.value, EffectId)
+		|| !ToCombatEntityRef(Event.target, Target))
 	{
 		if (OutError.IsEmpty()) OutError = TEXT("status_removed_event_invalid");
 		return false;
@@ -423,9 +423,9 @@ bool UMMOCombatStateSubsystem::ApplyThreatTable(
 {
 	FMMOClientThreatTable View;
 	if (!Snapshot.owner.id.isValid() || Snapshot.revision == 0
-		|| !ToEntityRef(Snapshot.owner, View.Owner)
-		|| !ToEntityRef(Snapshot.current_target, View.CurrentTarget)
-		|| !ToInt64(Snapshot.revision, View.Revision))
+		|| !ToCombatEntityRef(Snapshot.owner, View.Owner)
+		|| !ToCombatEntityRef(Snapshot.current_target, View.CurrentTarget)
+		|| !ToCombatInt64(Snapshot.revision, View.Revision))
 	{
 		OutError = TEXT("threat_table_identity_invalid");
 		return false;
@@ -433,7 +433,7 @@ bool UMMOCombatStateSubsystem::ApplyThreatTable(
 	for (const mmo::ThreatEntryState& Entry : Snapshot.entries)
 	{
 		FMMOClientThreatEntry ClientEntry;
-		if (!Entry.source.id.isValid() || !ToEntityRef(Entry.source, ClientEntry.Source)
+		if (!Entry.source.id.isValid() || !ToCombatEntityRef(Entry.source, ClientEntry.Source)
 			|| !IsFiniteNonNegative(Entry.threat))
 		{
 			OutError = TEXT("threat_entry_invalid");
@@ -471,7 +471,7 @@ bool UMMOCombatStateSubsystem::ApplyThreatChanged(
 	FMMOClientEntityRef Source;
 	if (!AcceptEventSequence(Event.event_sequence, Sequence, OutError)
 		|| !Event.owner.id.isValid() || !Event.source.id.isValid()
-		|| !ToEntityRef(Event.owner, Owner) || !ToEntityRef(Event.source, Source)
+		|| !ToCombatEntityRef(Event.owner, Owner) || !ToCombatEntityRef(Event.source, Source)
 		|| !std::isfinite(Event.delta) || !IsFiniteNonNegative(Event.total))
 	{
 		if (OutError.IsEmpty()) OutError = TEXT("threat_changed_event_invalid");

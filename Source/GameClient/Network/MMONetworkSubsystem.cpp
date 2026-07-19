@@ -3,14 +3,7 @@
 #include "Network/LegacyWireCodec.h"
 #include "Network/MMOClientSettings.h"
 #include "MMO/Domain/MmoWireProtocol.h"
-#include "MMO/MMOCharacterGameplayStateSubsystem.h"
-#include "MMO/MMOCombatStateSubsystem.h"
 #include "MMO/MMOClientStateSubsystem.h"
-#include "MMO/MMOClientCommunityStateSubsystem.h"
-#include "MMO/MMOClientEconomyStateSubsystem.h"
-#include "MMO/MMOClientMovementStateSubsystem.h"
-#include "MMO/MMOClientSocialStateSubsystem.h"
-#include "MMO/MMOWorldInteractionStateSubsystem.h"
 
 #include "AddressInfoTypes.h"
 #include "Async/Async.h"
@@ -33,6 +26,7 @@ namespace
 	constexpr uint16 CommandSecurity = 65002;
 	constexpr uint16 CommandCharacterBootstrap = 10000;
 	constexpr uint16 CommandEquipItem = 10010;
+	constexpr uint16 CommandSkillCast = mmo::skill_wire::CommandSkillCast;
 	constexpr int32 SecurityHashBytes = 35;
 	constexpr int32 MaximumQueuedFrames = 1024;
 
@@ -71,6 +65,70 @@ namespace
 		const FDateTime Now = FDateTime::UtcNow();
 		return static_cast<uint64>(Now.ToUnixTimestamp()) * 1000u
 			+ static_cast<uint64>(Now.GetMillisecond());
+	}
+
+	bool BuildDomainTarget(const FMMOClientTargetSpec& Source, mmo::TargetSpec& OutTarget)
+	{
+		const uint8 Kind = static_cast<uint8>(Source.Kind);
+		const uint8 EntityKind = static_cast<uint8>(Source.Entity.Kind);
+		if (Kind > static_cast<uint8>(mmo::TargetKind::Direction)
+			|| EntityKind > static_cast<uint8>(mmo::EntityKind::Projectile)
+			|| Source.Location.ContainsNaN() || Source.Direction.ContainsNaN())
+		{
+			return false;
+		}
+		OutTarget = mmo::TargetSpec{};
+		OutTarget.kind = static_cast<mmo::TargetKind>(Kind);
+		if (Source.Entity.EntityId > 0)
+		{
+			OutTarget.entity.id = mmo::EntityId{static_cast<uint64>(Source.Entity.EntityId)};
+			OutTarget.entity.kind = static_cast<mmo::EntityKind>(EntityKind);
+		}
+		OutTarget.position_centimeters = {Source.Location.X, Source.Location.Y, Source.Location.Z};
+		const FVector Direction = Source.Direction.GetSafeNormal();
+		OutTarget.direction = {Direction.X, Direction.Y, Direction.Z};
+		return OutTarget.kind != mmo::TargetKind::Entity
+			|| (OutTarget.entity.id.isValid() && OutTarget.entity.kind != mmo::EntityKind::Unknown);
+	}
+
+	bool IsTerminalSkillPhase(const mmo::SkillCastPhase Phase)
+	{
+		return Phase == mmo::SkillCastPhase::Completed
+			|| Phase == mmo::SkillCastPhase::Interrupted
+			|| Phase == mmo::SkillCastPhase::Cancelled
+			|| Phase == mmo::SkillCastPhase::Rejected;
+	}
+
+	bool IsValidSkillPhaseTransition(
+		const mmo::SkillCastPhase Previous, const mmo::SkillCastPhase Next)
+	{
+		if (Previous == mmo::SkillCastPhase::Uninitialized)
+		{
+			return Next >= mmo::SkillCastPhase::Requested
+				&& Next <= mmo::SkillCastPhase::Rejected;
+		}
+		if (IsTerminalSkillPhase(Previous) || Next == mmo::SkillCastPhase::Rejected)
+		{
+			return false;
+		}
+		switch (Previous)
+		{
+		case mmo::SkillCastPhase::Requested:
+			return Next == mmo::SkillCastPhase::Casting
+				|| Next == mmo::SkillCastPhase::Channeling
+				|| IsTerminalSkillPhase(Next);
+		case mmo::SkillCastPhase::Casting:
+			return Next == mmo::SkillCastPhase::Channeling
+				|| Next == mmo::SkillCastPhase::Completed
+				|| Next == mmo::SkillCastPhase::Interrupted
+				|| Next == mmo::SkillCastPhase::Cancelled;
+		case mmo::SkillCastPhase::Channeling:
+			return Next == mmo::SkillCastPhase::Completed
+				|| Next == mmo::SkillCastPhase::Interrupted
+				|| Next == mmo::SkillCastPhase::Cancelled;
+		default:
+			return false;
+		}
 	}
 }
 
@@ -278,6 +336,51 @@ int64 UMMONetworkSubsystem::RequestEquipItem(int64 ItemInstanceId, int32 Equipme
 	return QueueDomainRequest(CommandEquipItem, RequestId, Intent)
 		? static_cast<int64>(RequestId.value)
 		: 0;
+}
+
+int64 UMMONetworkSubsystem::RequestSkillCast(
+	const int64 SkillId, const FMMOClientTargetSpec& Target)
+{
+	if (bResettingTransport || ConnectionState != EMMONetworkState::Connected
+		|| DesiredRole != EEndpointRole::Gate || !bWorldSessionReady
+		|| SkillId <= 0 || SkillId > MAX_uint32)
+	{
+		LastError = TEXT("Skill cast requires a ready Gate world session and a valid numeric skill id.");
+		return 0;
+	}
+
+	mmo::SkillCastCommand Command;
+	Command.skill_id = mmo::SkillId{static_cast<uint32>(SkillId)};
+	if (!BuildDomainTarget(Target, Command.target))
+	{
+		LastError = TEXT("Skill cast target is invalid.");
+		return 0;
+	}
+	for (const TPair<uint64, FPendingDomainRequest>& Pending : PendingDomainRequests)
+	{
+		if (Pending.Value.Command == CommandSkillCast)
+		{
+			LastError = TEXT("A skill cast request is already pending.");
+			return 0;
+		}
+	}
+
+	const mmo::RequestId RequestId = AllocateRequestId();
+	std::vector<std::uint8_t> Encoded;
+	if (!mmo::skill_wire::EncodeSkillCastRequest(RequestId, Command, Encoded)
+		|| !QueueFrame(CommandSkillCast,
+			TConstArrayView<uint8>(reinterpret_cast<const uint8*>(Encoded.data()),
+				static_cast<int32>(Encoded.size()))))
+	{
+		LastError = TEXT("Unable to encode or queue the skill cast request.");
+		return 0;
+	}
+	PendingDomainRequests.Add(RequestId.value,
+		FPendingDomainRequest{CommandSkillCast,
+			FPlatformTime::Seconds() + GetDefault<UMMOClientSettings>()->DomainRequestTimeoutSeconds});
+	PendingSkillCasts.Add(RequestId.value, FPendingSkillCast{Command});
+	LastError.Reset();
+	return static_cast<int64>(RequestId.value);
 }
 
 bool UMMONetworkSubsystem::SetWorldSessionReady(bool bReady)
@@ -706,6 +809,49 @@ void UMMONetworkSubsystem::HandleFrame(uint16 Command, const TArray<uint8>& Payl
 		}
 		return;
 	}
+	else if (Command == CommandSkillCast)
+	{
+		mmo::skill_wire::SkillCastWireResult Result;
+		const std::span<const std::uint8_t> Bytes(
+			reinterpret_cast<const std::uint8_t*>(Payload.GetData()),
+			static_cast<std::size_t>(Payload.Num()));
+		if (!mmo::skill_wire::DecodeSkillCastResult(Bytes, Result))
+		{
+			UE_LOG(LogMMONetwork, Error, TEXT("MMO skill cast response is malformed."));
+			return;
+		}
+		const FPendingDomainRequest* Pending = PendingDomainRequests.Find(Result.request_id.value);
+		FPendingSkillCast* PendingCast = PendingSkillCasts.Find(Result.request_id.value);
+		if (!Pending || Pending->Command != CommandSkillCast || !PendingCast
+			|| PendingCast->Command.skill_id != Result.skill_id)
+		{
+			UE_LOG(LogMMONetwork, Error, TEXT("MMO skill cast response is unsolicited or mismatched."));
+			return;
+		}
+		if (!IsValidSkillPhaseTransition(PendingCast->LastPhase, Result.phase)
+			|| (Result.phase == mmo::SkillCastPhase::Rejected && PendingCast->CastId.isValid())
+			|| (Result.phase != mmo::SkillCastPhase::Rejected
+				&& PendingCast->CastId.isValid() && PendingCast->CastId != Result.cast_id))
+		{
+			UE_LOG(LogMMONetwork, Error, TEXT("MMO skill cast response regressed or changed cast id."));
+			return;
+		}
+		if (Result.phase != mmo::SkillCastPhase::Rejected && !PendingCast->CastId.isValid())
+		{
+			PendingCast->CastId = Result.cast_id;
+		}
+		PendingCast->LastPhase = Result.phase;
+		Result.original_target = PendingCast->Command.target;
+		OnSkillCastResultReceived.Broadcast(Result);
+
+		const bool bTerminal = IsTerminalSkillPhase(Result.phase);
+		if (bTerminal)
+		{
+			PendingDomainRequests.Remove(Result.request_id.value);
+			PendingSkillCasts.Remove(Result.request_id.value);
+		}
+		return;
+	}
 
 	OnFrameReceived.Broadcast(Command, Payload);
 }
@@ -792,6 +938,21 @@ void UMMONetworkSubsystem::ExpireDomainRequests(double CurrentTimeSeconds)
 			Result.reason_key = "request_timeout";
 			OnEquipItemResultReceived.Broadcast(Result);
 		}
+		else if (Pending.Command == CommandSkillCast)
+		{
+			if (const FPendingSkillCast* PendingCast = PendingSkillCasts.Find(RequestId))
+			{
+				mmo::skill_wire::SkillCastWireResult Result;
+				Result.request_id = mmo::RequestId{RequestId};
+				Result.skill_id = PendingCast->Command.skill_id;
+				Result.phase = mmo::SkillCastPhase::Rejected;
+				Result.failure_reason = mmo::SkillCastFailureReason::ServerBusy;
+				Result.original_target = PendingCast->Command.target;
+				Result.synthetic_failure = true;
+				OnSkillCastResultReceived.Broadcast(Result);
+			}
+			PendingSkillCasts.Remove(RequestId);
+		}
 	}
 }
 
@@ -816,6 +977,21 @@ void UMMONetworkSubsystem::FailPendingDomainRequests(const char* ReasonKey)
 			Result.code = mmo::ItemCommandResultCode::InternalError;
 			Result.reason_key = ReasonKey;
 			OnEquipItemResultReceived.Broadcast(Result);
+		}
+		else if (Pending.Value.Command == CommandSkillCast)
+		{
+			if (const FPendingSkillCast* PendingCast = PendingSkillCasts.Find(Pending.Key))
+			{
+				mmo::skill_wire::SkillCastWireResult Result;
+				Result.request_id = mmo::RequestId{Pending.Key};
+				Result.skill_id = PendingCast->Command.skill_id;
+				Result.phase = mmo::SkillCastPhase::Rejected;
+				Result.failure_reason = mmo::SkillCastFailureReason::ServerBusy;
+				Result.original_target = PendingCast->Command.target;
+				Result.synthetic_failure = true;
+				OnSkillCastResultReceived.Broadcast(Result);
+			}
+			PendingSkillCasts.Remove(Pending.Key);
 		}
 	}
 }
@@ -935,47 +1111,6 @@ void UMMONetworkSubsystem::ResetTransport()
 	if (bResettingTransport) return;
 	bResettingTransport = true;
 	bWorldSessionReady = false;
-	if (UGameInstance* GameInstance = GetGameInstance())
-	{
-		if (UMMOClientStateSubsystem* State = GameInstance->GetSubsystem<UMMOClientStateSubsystem>())
-		{
-			State->ClearAuthoritativeState();
-		}
-		if (UMMOCombatStateSubsystem* CombatState = GameInstance->GetSubsystem<UMMOCombatStateSubsystem>())
-		{
-			CombatState->ClearAuthoritativeCombatState();
-		}
-		if (UMMOCharacterGameplayStateSubsystem* GameplayState =
-			GameInstance->GetSubsystem<UMMOCharacterGameplayStateSubsystem>())
-		{
-			GameplayState->ClearAuthoritativeGameplayState();
-		}
-		if (UMMOWorldInteractionStateSubsystem* WorldState =
-			GameInstance->GetSubsystem<UMMOWorldInteractionStateSubsystem>())
-		{
-			WorldState->ClearAuthoritativeWorldInteractionState();
-		}
-		if (UMMOClientSocialStateSubsystem* SocialState =
-			GameInstance->GetSubsystem<UMMOClientSocialStateSubsystem>())
-		{
-			SocialState->ClearAuthoritativeSocialState();
-		}
-		if (UMMOClientCommunityStateSubsystem* CommunityState =
-			GameInstance->GetSubsystem<UMMOClientCommunityStateSubsystem>())
-		{
-			CommunityState->ClearAuthoritativeCommunityState();
-		}
-		if (UMMOClientEconomyStateSubsystem* EconomyState =
-			GameInstance->GetSubsystem<UMMOClientEconomyStateSubsystem>())
-		{
-			EconomyState->ClearAuthoritativeEconomyState();
-		}
-		if (UMMOClientMovementStateSubsystem* MovementState =
-			GameInstance->GetSubsystem<UMMOClientMovementStateSubsystem>())
-		{
-			MovementState->ClearAuthoritativeMovementState();
-		}
-	}
 	++ResolveGeneration;
 	DestroySocket();
 	RemoteAddress.Reset();

@@ -106,7 +106,7 @@
   {
     "SkillId": "skill_daosheng_fire",
     "DisplayName": "道生火",
-    "IconTexturePath": "/Game/Placeholder/SkillIcons/T_Skill_DaoshengFire.T_Skill_DaoshengFire",
+    "IconTexturePath": "/Game/GameClient/UI/Skills/Textures/Yujianshu/Icons/T_Skill_Yujianshu_DaoShengHuo_ReferenceStyleV2.T_Skill_Yujianshu_DaoShengHuo_ReferenceStyleV2",
     "ManaCost": 16.0,
     "StaminaCost": 8.0,
     "Cooldown": 3.0,
@@ -119,7 +119,7 @@
   {
     "SkillId": "skill_shangshan_water",
     "DisplayName": "上善若水",
-    "IconTexturePath": "/Game/Placeholder/SkillIcons/T_Skill_ShangshanWater.T_Skill_ShangshanWater",
+    "IconTexturePath": "/Game/GameClient/UI/Skills/Textures/Yujianshu/Icons/T_Skill_Yujianshu_ShangShanRuoShui_ReferenceStyleV2.T_Skill_Yujianshu_ShangShanRuoShui_ReferenceStyleV2",
     "ManaCost": 0.0,
     "StaminaCost": 0.0,
     "Cooldown": 30.0,
@@ -132,7 +132,7 @@
   {
     "SkillId": "skill_yougui_wuwu",
     "DisplayName": "有归于无",
-    "IconTexturePath": "/Game/Placeholder/SkillIcons/T_Skill_YouguiWuwu.T_Skill_YouguiWuwu",
+    "IconTexturePath": "/Game/GameClient/UI/Skills/Textures/Yujianshu/Icons/T_Skill_Yujianshu_YouGuiYuWu_ReferenceStyleV2.T_Skill_Yujianshu_YouGuiYuWu_ReferenceStyleV2",
     "ManaCost": 29.0,
     "StaminaCost": 0.0,
     "Cooldown": 25.0,
@@ -145,7 +145,7 @@
   {
     "SkillId": "skill_quze_quan",
     "DisplayName": "曲则全",
-    "IconTexturePath": "/Game/Placeholder/SkillIcons/T_Skill_QuzeQuan.T_Skill_QuzeQuan",
+    "IconTexturePath": "/Game/GameClient/UI/Skills/Textures/Yujianshu/Icons/T_Skill_Yujianshu_QuZeQuan_ReferenceStyleV2.T_Skill_Yujianshu_QuZeQuan_ReferenceStyleV2",
     "ManaCost": 69.0,
     "StaminaCost": 0.0,
     "Cooldown": 30.0,
@@ -158,7 +158,7 @@
   {
     "SkillId": "skill_shen_zizai",
     "DisplayName": "身自在",
-    "IconTexturePath": "/Game/Placeholder/SkillIcons/T_Skill_ShenZizai.T_Skill_ShenZizai",
+    "IconTexturePath": "/Game/GameClient/UI/Skills/Textures/Yujianshu/Icons/T_Skill_Yujianshu_ShenZiZai_ReferenceStyleV2.T_Skill_Yujianshu_ShenZiZai_ReferenceStyleV2",
     "ManaCost": 69.0,
     "StaminaCost": 0.0,
     "Cooldown": 30.0,
@@ -171,7 +171,7 @@
   {
     "SkillId": "skill_guan_qimiao",
     "DisplayName": "观其妙",
-    "IconTexturePath": "/Game/Placeholder/SkillIcons/T_Skill_GuanQimiao.T_Skill_GuanQimiao",
+    "IconTexturePath": "/Game/GameClient/UI/Skills/Textures/Yujianshu/Icons/T_Skill_Yujianshu_GuanQiMiao_ReferenceStyleV2.T_Skill_Yujianshu_GuanQiMiao_ReferenceStyleV2",
     "ManaCost": 129.0,
     "StaminaCost": 0.0,
     "Cooldown": 180.0,

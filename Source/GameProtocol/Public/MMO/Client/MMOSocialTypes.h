@@ -258,6 +258,9 @@ struct GAMEPROTOCOL_API FMMOClientPartyActionIntent
 {
 	GENERATED_BODY()
 
+	UPROPERTY(BlueprintReadOnly, Category = "MMO|Intent")
+	int64 ClientOperationId = 0;
+
 	UPROPERTY(BlueprintReadOnly, Category = "MMO|Party")
 	EMMOClientPartyAction Action = EMMOClientPartyAction::Invite;
 
@@ -278,6 +281,9 @@ USTRUCT(BlueprintType)
 struct GAMEPROTOCOL_API FMMOClientFriendActionIntent
 {
 	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadOnly, Category = "MMO|Intent")
+	int64 ClientOperationId = 0;
 
 	UPROPERTY(BlueprintReadOnly, Category = "MMO|Social")
 	EMMOClientFriendAction Action = EMMOClientFriendAction::Add;

@@ -10,6 +10,9 @@
 #include "Monster/MonsterCharacter.h"
 #include "Quest/QuestComponent.h"
 #include "Save/SaveGameManager.h"
+#include "Skill/SkillComponent.h"
+#include "TimerManager.h"
+#include "UnrealClient.h"
 
 void UGameDebugSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
@@ -35,6 +38,8 @@ void UGameDebugSubsystem::RegisterCommands()
 	RegisteredCommands.Add(ConsoleManager.RegisterConsoleCommand(TEXT("rpg.AddExp"), TEXT("Usage: rpg.AddExp 100"), FConsoleCommandWithWorldAndArgsDelegate::CreateUObject(this, &UGameDebugSubsystem::HandleAddExp)));
 	RegisteredCommands.Add(ConsoleManager.RegisterConsoleCommand(TEXT("rpg.AddItem"), TEXT("Usage: rpg.AddItem item_potion_small 3"), FConsoleCommandWithWorldAndArgsDelegate::CreateUObject(this, &UGameDebugSubsystem::HandleAddItem)));
 	RegisteredCommands.Add(ConsoleManager.RegisterConsoleCommand(TEXT("rpg.SpawnMonster"), TEXT("Usage: rpg.SpawnMonster monster_wolf_001"), FConsoleCommandWithWorldAndArgsDelegate::CreateUObject(this, &UGameDebugSubsystem::HandleSpawnMonster)));
+	RegisteredCommands.Add(ConsoleManager.RegisterConsoleCommand(TEXT("rpg.CastSkill"), TEXT("Usage: rpg.CastSkill skill_tianhui_xuanyan"), FConsoleCommandWithWorldAndArgsDelegate::CreateUObject(this, &UGameDebugSubsystem::HandleCastSkill)));
+	RegisteredCommands.Add(ConsoleManager.RegisterConsoleCommand(TEXT("rpg.CaptureHud"), TEXT("Capture the game viewport with UI after one second"), FConsoleCommandWithWorldAndArgsDelegate::CreateUObject(this, &UGameDebugSubsystem::HandleCaptureHud)));
 	RegisteredCommands.Add(ConsoleManager.RegisterConsoleCommand(TEXT("rpg.Teleport"), TEXT("Usage: rpg.Teleport X Y Z"), FConsoleCommandWithWorldAndArgsDelegate::CreateUObject(this, &UGameDebugSubsystem::HandleTeleport)));
 	RegisteredCommands.Add(ConsoleManager.RegisterConsoleCommand(TEXT("rpg.PrintAttributes"), TEXT("Print player attributes"), FConsoleCommandWithWorldAndArgsDelegate::CreateUObject(this, &UGameDebugSubsystem::HandlePrintAttributes)));
 	RegisteredCommands.Add(ConsoleManager.RegisterConsoleCommand(TEXT("rpg.Save"), TEXT("Save local player data"), FConsoleCommandWithWorldAndArgsDelegate::CreateUObject(this, &UGameDebugSubsystem::HandleSave)));
@@ -87,13 +92,39 @@ void UGameDebugSubsystem::HandleSpawnMonster(const TArray<FString>& Args, UWorld
 		return;
 	}
 
-	const FVector SpawnLocation = Player->GetActorLocation() + Player->GetActorForwardVector() * 500.0f + FVector(0.0f, 0.0f, 60.0f);
+	const FVector SpawnLocation = Player->GetActorLocation() + Player->GetActorForwardVector() * 300.0f + FVector(0.0f, 0.0f, 60.0f);
 	const FRotator SpawnRotation = Player->GetActorRotation();
 	AMonsterCharacter* Monster = World->SpawnActor<AMonsterCharacter>(AMonsterCharacter::StaticClass(), SpawnLocation, SpawnRotation);
 	if (Monster && Args.Num() > 0)
 	{
 		Monster->SetMonsterId(Args[0]);
 	}
+}
+
+void UGameDebugSubsystem::HandleCastSkill(const TArray<FString>& Args, UWorld* World)
+{
+	AActor* Player = GetPlayerActor(World);
+	USkillComponent* Skills = Player ? Player->FindComponentByClass<USkillComponent>() : nullptr;
+	if (!Skills) return;
+	const FString SkillId = Args.IsEmpty() ? TEXT("skill_tianhui_xuanyan") : Args[0];
+	const bool bCast = Skills->TryCastSkill(SkillId);
+	UE_LOG(LogTemp, Log, TEXT("[RPG] rpg.CastSkill id=%s result=%d cooldown=%.2f"),
+		*SkillId, bCast ? 1 : 0, Skills->GetCooldownRemaining(SkillId));
+}
+
+void UGameDebugSubsystem::HandleCaptureHud(const TArray<FString>& Args, UWorld* World)
+{
+	if (!World) return;
+	FTimerHandle CaptureTimer;
+	World->GetTimerManager().SetTimer(
+		CaptureTimer,
+		FTimerDelegate::CreateLambda([]
+			{
+				FScreenshotRequest::RequestScreenshot(true, true);
+			}),
+		1.0f,
+		false);
+	UE_LOG(LogTemp, Log, TEXT("[RPG] HUD screenshot scheduled"));
 }
 
 void UGameDebugSubsystem::HandleTeleport(const TArray<FString>& Args, UWorld* World)
@@ -216,7 +247,13 @@ void UGameDebugSubsystem::HandlePrintMonsterState(const TArray<FString>& Args, U
 
 	if (BestMonster)
 	{
-		UE_LOG(LogTemp, Log, TEXT("[RPG] Nearest monster=%s state=%d"), *GetNameSafe(BestMonster), static_cast<int32>(BestMonster->GetAIState()));
+		const UAttributeComponent* Attributes = BestMonster->GetAttributeComponent();
+		UE_LOG(LogTemp, Log, TEXT("[RPG] Nearest monster=%s id=%s state=%d hp=%.1f/%.1f"),
+			*GetNameSafe(BestMonster),
+			*IGameplayTargetInterface::Execute_GetTargetConfigId(BestMonster),
+			static_cast<int32>(BestMonster->GetAIState()),
+			Attributes ? Attributes->GetCurrentHealth() : 0.0f,
+			Attributes ? Attributes->GetMaxHealthValue() : 0.0f);
 	}
 }
 

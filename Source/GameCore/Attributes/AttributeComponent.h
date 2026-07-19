@@ -76,6 +76,7 @@ public:
 	void SetAuthoritativeEquipmentBonuses(float HealthBonus, float ManaBonus, float AttackBonus, float DefenseBonus, float MoveSpeedBonus);
 	void ApplyAuthoritativeCombatSnapshot(const TArray<FMMOClientAttributeValue>& Attributes,
 		const TArray<FMMOClientResourcePool>& Resources, bool bInDead);
+	void ApplyAuthoritativeManaCurrent(float NewCurrentMana);
 	void ClearAuthoritativeCombatSnapshot();
 
 	UFUNCTION(BlueprintPure, Category = "MMO|Attributes")
@@ -92,6 +93,9 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "RPG|Attributes")
 	int32 GetExperience() const { return Experience; }
+
+	UFUNCTION(BlueprintPure, Category = "RPG|Attributes")
+	int32 GetExperienceToNextLevel() const { return ExperienceToNextLevel; }
 
 	UFUNCTION(BlueprintPure, Category = "RPG|Attributes")
 	float GetCurrentHealth() const { return CurrentHealth; }

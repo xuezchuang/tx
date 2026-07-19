@@ -33,6 +33,7 @@ bool FMMOCharacterSkillAggregateTest::RunTest(const FString& Parameters)
 	mmo::SkillCooldownCollectionState Cooldowns;
 	Cooldowns.character_id = SkillBook.character_id;
 	Cooldowns.revision = 3;
+	Cooldowns.global_ready_at_ms = 8'000;
 	Cooldowns.cooldowns.push_back({mmo::SkillId{101}, mmo::CooldownGroupId{5},
 		1, 2, 10'000, 9'000});
 	TestTrue(TEXT("Cooldown collection applies"), State->ApplySkillCooldowns(Cooldowns, Error));
@@ -41,6 +42,13 @@ bool FMMOCharacterSkillAggregateTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("Independent cooldown revision is retained"),
 		View.CooldownRevision, static_cast<int64>(3));
 	TestEqual(TEXT("Learned skill and cooldown are merged"), View.Cooldowns.Num(), 1);
+	TestEqual(TEXT("Global recovery is retained with cooldowns"),
+		View.GlobalCooldownReadyAtMs, static_cast<int64>(8'000));
+	SkillBook.revision = 3;
+	TestTrue(TEXT("Newer skill book applies without dropping cooldown state"),
+		State->ApplySkillBook(SkillBook, Error));
+	TestEqual(TEXT("Skill-book merge retains global recovery"),
+		State->GetSkillBook().GlobalCooldownReadyAtMs, static_cast<int64>(8'000));
 
 	Cooldowns.revision = 4;
 	Cooldowns.cooldowns[0].skill_id = mmo::SkillId{999};

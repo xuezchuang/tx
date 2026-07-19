@@ -24,6 +24,8 @@ private:
 	void HandleAddExp(const TArray<FString>& Args, UWorld* World);
 	void HandleAddItem(const TArray<FString>& Args, UWorld* World);
 	void HandleSpawnMonster(const TArray<FString>& Args, UWorld* World);
+	void HandleCastSkill(const TArray<FString>& Args, UWorld* World);
+	void HandleCaptureHud(const TArray<FString>& Args, UWorld* World);
 	void HandleTeleport(const TArray<FString>& Args, UWorld* World);
 	void HandlePrintAttributes(const TArray<FString>& Args, UWorld* World);
 	void HandleSave(const TArray<FString>& Args, UWorld* World);

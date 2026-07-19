@@ -8,6 +8,9 @@
 #include "Subsystems/GameInstanceSubsystem.h"
 #include "MMOClientIntentSubsystem.generated.h"
 
+class UMMOClientCommandSubsystem;
+struct FInstancedStruct;
+
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(
 	FOnMMONpcInteractionRequestedSignature, const FMMOClientNpcInteractionIntent&, Intent);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(
@@ -37,15 +40,19 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(
 	FOnMMOAuctionActionRequestedSignature, const FMMOClientAuctionIntent&, Intent);
 
-// Validates UI/input requests against current client projections, then emits
-// intent for a transport adapter. Broadcast means locally accepted for dispatch,
-// never that the server accepted or completed the operation.
+// Validates UI/input requests against current client projections, then submits
+// through UMMOClientCommandSubsystem. The delegates below are post-dispatch
+// observation hooks for UI/telemetry; transport adapters must register command
+// handlers instead of subscribing to them, which avoids double sending.
 UCLASS()
 class GAMECLIENT_API UMMOClientIntentSubsystem : public UGameInstanceSubsystem
 {
 	GENERATED_BODY()
 
 public:
+	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
+	virtual void Deinitialize() override;
+
 	UPROPERTY(BlueprintAssignable, Category = "MMO|Intent")
 	FOnMMONpcInteractionRequestedSignature OnNpcInteractionRequested;
 
@@ -148,7 +155,17 @@ public:
 		int64 BidAmount, int64 BuyoutPrice, const FString& Query,
 		int32 PageIndex, FString& OutError);
 
+	// Most recently accepted handle; rejected attempts intentionally do not
+	// erase it. Observe the typed intent for per-attempt correlation.
+	UFUNCTION(BlueprintPure, Category = "MMO|Intent")
+	int64 GetLastAcceptedOperationId() const { return LastAcceptedOperationId; }
+
 private:
+	bool SubmitIntent(FName FeatureId, FName CommandType,
+		const FInstancedStruct& Payload, int64& OutOperationId, FString& OutError);
 	bool ResolveAuthoritativeCharacter(int64& OutCharacterId, FString& OutError) const;
 	bool ValidateNpc(int64 NpcEntityId, FString& OutError) const;
+
+	TWeakObjectPtr<UMMOClientCommandSubsystem> CommandSubsystem;
+	int64 LastAcceptedOperationId = 0;
 };
