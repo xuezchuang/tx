@@ -8,6 +8,37 @@
 
 namespace
 {
+constexpr int64 PhaseOneCoreLoopSkillId = 11102;
+
+bool LoadNormalizedConfigFingerprint(const FString& FileName, uint64& OutFingerprint)
+{
+	const FString FullPath = FPaths::Combine(
+		FPaths::ProjectConfigDir(), TEXT("GameData"), FileName);
+	TArray<uint8> Bytes;
+	if (!FFileHelper::LoadFileToArray(Bytes, *FullPath))
+	{
+		UE_LOG(LogTemp, Error, TEXT("[RPG] Failed to fingerprint config file: %s"), *FullPath);
+		return false;
+	}
+
+	uint64 Fingerprint = 14695981039346656037ull;
+	for (const uint8 Byte : Bytes)
+	{
+		// Git normalizes the NAS copy to LF while Windows commonly reads CRLF.
+		if (Byte == static_cast<uint8>('\r')) continue;
+		Fingerprint ^= Byte;
+		Fingerprint *= 1099511628211ull;
+	}
+	Fingerprint &= static_cast<uint64>(MAX_int64);
+	if (Fingerprint == 0)
+	{
+		UE_LOG(LogTemp, Error, TEXT("[RPG] Config fingerprint cannot be zero: %s"), *FullPath);
+		return false;
+	}
+	OutFingerprint = Fingerprint;
+	return true;
+}
+
 template <typename TObject>
 bool LoadConfigObject(const FString& FileName, TObject& OutObject)
 {
@@ -157,6 +188,9 @@ bool UConfigManager::LoadAllConfigs()
 	FYijianSkillCatalog LoadedSkills;
 	FYijianStatusCatalog LoadedStatuses;
 	bOk &= LoadConfigObject(TEXT("YijianSkillConfig.json"), LoadedSkills);
+	YijianSkillCatalogFingerprint = 0;
+	bOk &= LoadNormalizedConfigFingerprint(
+		TEXT("YijianSkillConfig.json"), YijianSkillCatalogFingerprint);
 	bOk &= LoadConfigObject(TEXT("YijianStatusConfig.json"), LoadedStatuses);
 
 	YijianSkillCatalog.Reset();
@@ -205,6 +239,7 @@ bool UConfigManager::LoadAllConfigs()
 		YijianStatusesById.Add(Status.StatusId, Status);
 	}
 
+	int32 CoreLoopSkillCount = 0;
 	for (const FYijianSkillDefinition& Skill : LoadedSkills.Skills)
 	{
 		bool bSkillValid = Skill.NumericSkillId > 0 && !Skill.SkillId.IsEmpty()
@@ -220,6 +255,17 @@ bool UConfigManager::LoadAllConfigs()
 				&& ReferenceLevel->CastTimeMs >= 0
 				&& ReferenceLevel->CooldownMs >= 0
 				&& ReferenceLevel->GlobalCooldownMs > 0;
+		}
+		if (Skill.ImplementationState.Equals(TEXT("CoreLoop"), ESearchCase::CaseSensitive))
+		{
+			++CoreLoopSkillCount;
+			bSkillValid &= Skill.NumericSkillId == PhaseOneCoreLoopSkillId
+				&& !Skill.IsPassive() && Skill.ReferenceLevelConfirmed
+				&& ReferenceLevel != nullptr;
+		}
+		else if (!Skill.ImplementationState.Equals(TEXT("Preview"), ESearchCase::CaseSensitive))
+		{
+			bSkillValid = false;
 		}
 		for (const FYijianSkillLevelConfig& Level : Skill.Levels)
 		{
@@ -272,6 +318,13 @@ bool UConfigManager::LoadAllConfigs()
 			Compatibility.RangeType = ToLegacyRangeType(Skill.TargetMode, *ReferenceLevel);
 			SkillConfigs.Add(Skill.SkillId, Compatibility);
 		}
+	}
+	if (CoreLoopSkillCount != 1)
+	{
+		UE_LOG(LogTemp, Error,
+			TEXT("[RPG] Phase-one Yijian catalog must expose exactly one CoreLoop skill (got %d)."),
+			CoreLoopSkillCount);
+		bOk = false;
 	}
 	YijianSkillCatalog.Sort([](const FYijianSkillDefinition& Left, const FYijianSkillDefinition& Right)
 	{

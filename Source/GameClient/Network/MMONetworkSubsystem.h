@@ -31,6 +31,8 @@ DECLARE_MULTICAST_DELEGATE_OneParam(FMMOCharacterBootstrapReceived, const mmo::C
 DECLARE_MULTICAST_DELEGATE_OneParam(FMMOEquipItemResultReceived, const mmo::EquipItemResult&);
 DECLARE_MULTICAST_DELEGATE_OneParam(
 	FMMOSkillCastResultReceived, const mmo::skill_wire::SkillCastWireResult&);
+DECLARE_MULTICAST_DELEGATE_OneParam(
+	FMMOSkillBookResultReceived, const mmo::skill_wire::SkillBookWireResult&);
 
 UCLASS()
 class GAMECLIENT_API UMMONetworkSubsystem : public UGameInstanceSubsystem, public FTickableGameObject
@@ -73,6 +75,9 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "MMO|Network")
 	int64 RequestSkillCast(int64 SkillId, const FMMOClientTargetSpec& Target);
 
+	UFUNCTION(BlueprintCallable, Category = "MMO|Network")
+	int64 RequestSkillBook();
+
 	// Set true only after the legacy Gate login and role-load flow succeeds.
 	UFUNCTION(BlueprintCallable, Category = "MMO|Network")
 	bool SetWorldSessionReady(bool bReady);
@@ -98,6 +103,7 @@ public:
 	FMMOCharacterBootstrapReceived OnCharacterBootstrapReceived;
 	FMMOEquipItemResultReceived OnEquipItemResultReceived;
 	FMMOSkillCastResultReceived OnSkillCastResultReceived;
+	FMMOSkillBookResultReceived OnSkillBookResultReceived;
 
 private:
 	enum class EEndpointRole : uint8

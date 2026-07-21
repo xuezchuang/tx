@@ -307,7 +307,7 @@
       "Description": "对目标周围10米内的非敌方角色施加上善若水，每5秒恢复45点技力。状态持续时间和装备限制待确认。",
       "ReferenceLevel": 1,
       "ReferenceLevelConfirmed": true,
-      "ImplementationState": "Preview",
+      "ImplementationState": "CoreLoop",
       "Levels": [
         {
           "Level": 1,

@@ -24,6 +24,7 @@
 #include "MMO/MMOCombatStateSubsystem.h"
 #include "MMO/MMOClientStateSubsystem.h"
 #include "MMO/MMOClientTargetingSubsystem.h"
+#include "MMO/Runtime/MMOClientBusinessSubsystem.h"
 #include "MMO/MMOWorldInteractionStateSubsystem.h"
 #include "Misc/DateTime.h"
 #include "NPC/NPCCharacter.h"
@@ -71,6 +72,46 @@ bool ToClientSkillTarget(const mmo::TargetSpec& Source, FMMOClientTargetSpec& Ou
 	OutTarget.Direction = FVector(
 		Source.direction.x, Source.direction.y, Source.direction.z);
 	return true;
+}
+
+struct FLocalMMOSkillIdentity
+{
+	int64 CharacterId = 0;
+	int64 EntityId = 0;
+};
+
+bool ResolveLocalMMOSkillIdentity(
+	UGameInstance* GameInstance,
+	const UMMOClientStateSubsystem* ClientState,
+	FLocalMMOSkillIdentity& OutIdentity)
+{
+	OutIdentity = {};
+	if (GameInstance)
+	{
+		if (const UMMOClientBusinessSubsystem* Runtime =
+			GameInstance->GetSubsystem<UMMOClientBusinessSubsystem>())
+		{
+			const FMMOClientSessionContext Session = Runtime->GetSessionContext();
+			if (Session.Phase == EMMOClientSessionPhase::InWorld
+				&& Session.CharacterId > 0 && Session.EntityId > 0)
+			{
+				OutIdentity.CharacterId = Session.CharacterId;
+				OutIdentity.EntityId = Session.EntityId;
+				return true;
+			}
+		}
+	}
+	if (ClientState && ClientState->HasAuthoritativeState())
+	{
+		const FMMOClientCharacterStateView& View = ClientState->GetStateViewRef();
+		if (View.Character.CharacterId > 0 && View.Character.EntityId > 0)
+		{
+			OutIdentity.CharacterId = View.Character.CharacterId;
+			OutIdentity.EntityId = View.Character.EntityId;
+			return true;
+		}
+	}
+	return false;
 }
 }
 
@@ -306,10 +347,10 @@ void APlayerCharacter::HandleMMOClientStateChanged()
 		if (CombatComponent) CombatComponent->SetAuthoritativeCombatMode(false);
 		if (SkillComponent)
 		{
-			SkillComponent->ClearAuthoritativeSkillBook();
 			SkillComponent->ClearAuthoritativeSkillCastState();
 		}
 		if (QuestComponent) QuestComponent->ClearAuthoritativeQuestJournal();
+		HandleMMOSkillBookChanged();
 		return;
 	}
 
@@ -338,17 +379,17 @@ void APlayerCharacter::HandleMMOClientStateChanged()
 void APlayerCharacter::HandleMMOSkillCastsChanged(const int64 CasterEntityId)
 {
 	if (!SkillComponent) return;
-	const UMMOClientStateSubsystem* State = MMOStateSubsystem.Get();
 	const UMMOCombatStateSubsystem* CombatState = MMOCombatStateSubsystem.Get();
-	if (!State || !State->HasAuthoritativeState() || !CombatState)
+	FLocalMMOSkillIdentity LocalIdentity;
+	if (!CombatState || !ResolveLocalMMOSkillIdentity(
+		GetGameInstance(), MMOStateSubsystem.Get(), LocalIdentity))
 	{
 		SkillComponent->ClearAuthoritativeSkillCastState();
 		return;
 	}
-	const int64 LocalEntityId = State->GetStateViewRef().Character.EntityId;
-	if (CasterEntityId != 0 && CasterEntityId != LocalEntityId) return;
+	if (CasterEntityId != 0 && CasterEntityId != LocalIdentity.EntityId) return;
 	FMMOClientSkillCastState Cast;
-	if (CombatState->FindLatestSkillCastForCaster(LocalEntityId, Cast))
+	if (CombatState->FindLatestSkillCastForCaster(LocalIdentity.EntityId, Cast))
 	{
 		SkillComponent->ApplyAuthoritativeSkillCastState(Cast);
 	}
@@ -361,16 +402,18 @@ void APlayerCharacter::HandleMMOSkillCastsChanged(const int64 CasterEntityId)
 void APlayerCharacter::HandleMMOSkillBookChanged()
 {
 	if (!SkillComponent) return;
-	const UMMOClientStateSubsystem* ClientState = MMOStateSubsystem.Get();
 	const UMMOCharacterGameplayStateSubsystem* GameplayState = MMOGameplayStateSubsystem.Get();
-	if (!ClientState || !ClientState->HasAuthoritativeState()
-		|| !GameplayState || !GameplayState->HasSkillBook())
+	if (!GameplayState || !GameplayState->HasSkillBook())
 	{
 		SkillComponent->ClearAuthoritativeSkillBook();
 		return;
 	}
 	const FMMOClientSkillBook SkillBook = GameplayState->GetSkillBook();
-	if (SkillBook.CharacterId != ClientState->GetStateViewRef().Character.CharacterId)
+	FLocalMMOSkillIdentity LocalIdentity;
+	if (!ResolveLocalMMOSkillIdentity(
+		GetGameInstance(), MMOStateSubsystem.Get(), LocalIdentity)
+		|| SkillBook.CharacterId != LocalIdentity.CharacterId
+		|| SkillBook.CasterEntityId != LocalIdentity.EntityId)
 	{
 		SkillComponent->ClearAuthoritativeSkillBook();
 		return;
@@ -712,14 +755,14 @@ bool APlayerCharacter::BuildMMOSkillTarget(
 				return true;
 			}
 		}
-		const UMMOClientStateSubsystem* ClientState = MMOStateSubsystem.Get();
-		if (!ClientState || !ClientState->HasAuthoritativeState()
-			|| ClientState->GetStateViewRef().Character.EntityId <= 0)
+		FLocalMMOSkillIdentity LocalIdentity;
+		if (!ResolveLocalMMOSkillIdentity(
+			GetGameInstance(), MMOStateSubsystem.Get(), LocalIdentity))
 		{
 			return false;
 		}
 		OutTarget.Kind = EMMOClientTargetKind::Entity;
-		OutTarget.Entity.EntityId = ClientState->GetStateViewRef().Character.EntityId;
+		OutTarget.Entity.EntityId = LocalIdentity.EntityId;
 		OutTarget.Entity.Kind = EMMOClientEntityKind::Player;
 		OutTarget.Location = GetActorLocation();
 		return true;
@@ -796,11 +839,12 @@ void APlayerCharacter::HandleMMOSkillCastResult(
 		UE_LOG(LogTemp, Error, TEXT("[MMO] Skill result ids exceed the client domain."));
 		return;
 	}
-	const UMMOClientStateSubsystem* ClientState = MMOStateSubsystem.Get();
-	const int64 LocalEntityId = ClientState && ClientState->HasAuthoritativeState()
-		? ClientState->GetStateViewRef().Character.EntityId : 0;
-	if (Result.caster_entity_id.isValid() && LocalEntityId > 0
-		&& static_cast<int64>(Result.caster_entity_id.value) != LocalEntityId)
+	FLocalMMOSkillIdentity LocalIdentity;
+	const bool bHasLocalIdentity = ResolveLocalMMOSkillIdentity(
+		GetGameInstance(), MMOStateSubsystem.Get(), LocalIdentity);
+	if (Result.caster_entity_id.isValid()
+		&& (!bHasLocalIdentity
+			|| static_cast<int64>(Result.caster_entity_id.value) != LocalIdentity.EntityId))
 	{
 		UE_LOG(LogTemp, Error, TEXT("[MMO] Skill result caster does not match the local character."));
 		return;
@@ -823,7 +867,13 @@ void APlayerCharacter::HandleMMOSkillCastResult(
 	{
 		AttributeComponent->ApplyAuthoritativeManaCurrent(Result.remaining_skill_energy);
 	}
-	if (Result.phase == mmo::SkillCastPhase::Rejected) return;
+	if (Result.phase == mmo::SkillCastPhase::Rejected)
+	{
+		UE_LOG(LogTemp, Warning,
+			TEXT("[MMO] Skill %u was rejected by the authoritative server (reason %u)."),
+			Result.skill_id.value, static_cast<uint8>(Result.failure_reason));
+		return;
+	}
 
 	FMMOClientSkillCastState CastState;
 	CastState.CastId = static_cast<int64>(Result.cast_id.value);

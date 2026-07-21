@@ -212,4 +212,116 @@ bool FMMOSkillCastCrossServerGoldenTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FMMOSkillBookWireRoundTripTest,
+	"GameProtocol.Skill.BookWireRoundTrip",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FMMOSkillBookWireRoundTripTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	std::vector<std::uint8_t> Encoded;
+	const mmo::RequestId RequestId{0x0102030405060708ULL};
+	const std::uint64_t Fingerprint = 0x1112131415161718ULL;
+	TestTrue(TEXT("Skill book request encodes"),
+		mmo::skill_wire::EncodeSkillBookRequest(RequestId, Fingerprint, Encoded));
+	const std::vector<std::uint8_t> ExpectedRequest = {
+		0x01,0x00, 0x08,0x07,0x06,0x05,0x04,0x03,0x02,0x01,
+		0x18,0x17,0x16,0x15,0x14,0x13,0x12,0x11};
+	TestTrue(TEXT("Skill book request matches the server golden fixture"),
+		Encoded == ExpectedRequest);
+	mmo::RequestId DecodedRequestId;
+	std::uint64_t DecodedFingerprint = 0;
+	TestTrue(TEXT("Skill book request decodes"),
+		mmo::skill_wire::DecodeSkillBookRequest(
+			Encoded, DecodedRequestId, DecodedFingerprint));
+	TestEqual(TEXT("Skill book request id round trips"),
+		DecodedRequestId.value, RequestId.value);
+	TestEqual(TEXT("Catalog fingerprint round trips"),
+		DecodedFingerprint, Fingerprint);
+
+	mmo::skill_wire::SkillBookWireResult Result;
+	Result.code = mmo::skill_wire::SkillBookResultCode::Success;
+	Result.request_id = RequestId;
+	Result.catalog_fingerprint = Fingerprint;
+	Result.character_id = mmo::CharacterId{2001};
+	Result.caster_entity_id = mmo::EntityId{3001};
+	Result.skill_book_revision = 1;
+	Result.cooldown_revision = 1;
+	Result.server_timestamp_ms = 10'000;
+	Result.global_ready_at_ms = 11'500;
+	Result.remaining_skill_energy = 80;
+	Result.learned_skills.push_back({mmo::SkillId{11102}, 1, 9'000});
+	Result.cooldowns.push_back({mmo::SkillId{11102}, mmo::CooldownGroupId{},
+		1, 1, 10'000, 0});
+	TestTrue(TEXT("Skill book result encodes"),
+		mmo::skill_wire::EncodeSkillBookResult(Result, Encoded));
+	TestEqual(TEXT("Skill book result has stable variable size"),
+		static_cast<int32>(Encoded.size()),
+		static_cast<int32>(mmo::skill_wire::SkillBookResultHeaderBytes
+			+ mmo::skill_wire::LearnedSkillEntryBytes
+			+ mmo::skill_wire::SkillCooldownEntryBytes));
+	mmo::skill_wire::SkillBookWireResult Decoded;
+	Decoded.synthetic_failure = true;
+	TestTrue(TEXT("Skill book result decodes"),
+		mmo::skill_wire::DecodeSkillBookResult(Encoded, Decoded));
+	TestFalse(TEXT("Synthetic failures are never decoded from the wire"),
+		Decoded.synthetic_failure);
+	TestEqual(TEXT("Sample skill round trips"),
+		Decoded.learned_skills[0].skill_id.value, static_cast<std::uint32_t>(11102));
+	TestEqual(TEXT("Global recovery round trips"), Decoded.global_ready_at_ms,
+		static_cast<mmo::TimestampMs>(11'500));
+	TestEqual(TEXT("Skill energy round trips"), Decoded.remaining_skill_energy, 80);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FMMOSkillBookWireValidationTest,
+	"GameProtocol.Skill.BookWireValidation",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FMMOSkillBookWireValidationTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	std::vector<std::uint8_t> Encoded;
+	TestFalse(TEXT("Zero request id is rejected"),
+		mmo::skill_wire::EncodeSkillBookRequest({}, 1, Encoded));
+	TestFalse(TEXT("Zero fingerprint is rejected"),
+		mmo::skill_wire::EncodeSkillBookRequest(mmo::RequestId{1}, 0, Encoded));
+
+	mmo::skill_wire::SkillBookWireResult Result;
+	Result.code = mmo::skill_wire::SkillBookResultCode::Success;
+	Result.request_id = mmo::RequestId{1};
+	Result.catalog_fingerprint = 2;
+	Result.character_id = mmo::CharacterId{3};
+	Result.caster_entity_id = mmo::EntityId{4};
+	Result.skill_book_revision = 1;
+	Result.cooldown_revision = 1;
+	Result.remaining_skill_energy = 10;
+	Result.learned_skills.push_back({mmo::SkillId{11102}, 1, 0});
+	Result.cooldowns.push_back({mmo::SkillId{99999}, {}, 1, 1, 0, 0});
+	TestFalse(TEXT("Cooldown for an unlearned skill is rejected"),
+		mmo::skill_wire::EncodeSkillBookResult(Result, Encoded));
+	Result.cooldowns[0].skill_id = mmo::SkillId{11102};
+	TestTrue(TEXT("Valid complete snapshot encodes"),
+		mmo::skill_wire::EncodeSkillBookResult(Result, Encoded));
+	Encoded.pop_back();
+	mmo::skill_wire::SkillBookWireResult Decoded;
+	TestFalse(TEXT("Truncated variable snapshot is rejected"),
+		mmo::skill_wire::DecodeSkillBookResult(Encoded, Decoded));
+
+	mmo::skill_wire::SkillBookWireResult Rejected;
+	Rejected.code = mmo::skill_wire::SkillBookResultCode::CatalogMismatch;
+	Rejected.request_id = mmo::RequestId{8};
+	Rejected.catalog_fingerprint = 9;
+	TestTrue(TEXT("Catalog mismatch returns a decodable rejection"),
+		mmo::skill_wire::EncodeSkillBookResult(Rejected, Encoded));
+	TestTrue(TEXT("Catalog mismatch rejection decodes"),
+		mmo::skill_wire::DecodeSkillBookResult(Encoded, Decoded));
+	TestEqual(TEXT("Catalog mismatch reason round trips"),
+		static_cast<uint8>(Decoded.code),
+		static_cast<uint8>(mmo::skill_wire::SkillBookResultCode::CatalogMismatch));
+	return true;
+}
+
 #endif

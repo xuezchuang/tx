@@ -1,5 +1,7 @@
 #include "MMO/MMOCharacterGameplayStateSubsystem.h"
 
+#include "MMO/Domain/SkillWireProtocol.h"
+
 namespace
 {
 	bool ToGameplayInt64(const std::uint64_t Value, int64& OutValue)
@@ -190,6 +192,83 @@ bool UMMOCharacterGameplayStateSubsystem::ApplySkillBook(
 	View.CooldownRevision = SkillBook.CooldownRevision;
 	View.GlobalCooldownReadyAtMs = SkillBook.GlobalCooldownReadyAtMs;
 	View.Cooldowns = SkillBook.Cooldowns;
+	SkillBook = MoveTemp(View);
+	OnSkillBookChanged.Broadcast();
+	OutError.Reset();
+	return true;
+}
+
+bool UMMOCharacterGameplayStateSubsystem::ApplySkillBookSnapshot(
+	const mmo::skill_wire::SkillBookWireResult& Snapshot,
+	const uint64 ExpectedCatalogFingerprint,
+	FString& OutError)
+{
+	if (!Snapshot.succeeded())
+	{
+		OutError = FString::Printf(TEXT("skill_book_server_rejected_%u"),
+			static_cast<uint8>(Snapshot.code));
+		return false;
+	}
+	if (ExpectedCatalogFingerprint == 0
+		|| Snapshot.catalog_fingerprint != ExpectedCatalogFingerprint)
+	{
+		OutError = TEXT("skill_catalog_fingerprint_mismatch");
+		return false;
+	}
+
+	mmo::SkillBookState BookSource;
+	BookSource.character_id = Snapshot.character_id;
+	BookSource.learned_skills = Snapshot.learned_skills;
+	BookSource.revision = Snapshot.skill_book_revision;
+	FMMOClientSkillBook View;
+	if (!BuildSkillBook(BookSource, View, OutError)) return false;
+
+	mmo::SkillCooldownCollectionState CooldownSource;
+	CooldownSource.character_id = Snapshot.character_id;
+	CooldownSource.revision = Snapshot.cooldown_revision;
+	CooldownSource.cooldowns = Snapshot.cooldowns;
+	CooldownSource.global_ready_at_ms = Snapshot.global_ready_at_ms;
+	int64 CooldownCharacterId = 0;
+	if (!BuildCooldowns(CooldownSource, View.Cooldowns, CooldownCharacterId,
+		View.CooldownRevision, View.GlobalCooldownReadyAtMs, OutError))
+	{
+		return false;
+	}
+	if (CooldownCharacterId != View.CharacterId
+		|| !ToGameplayInt64(Snapshot.caster_entity_id.value, View.CasterEntityId)
+		|| !ToGameplayInt64(Snapshot.catalog_fingerprint, View.CatalogFingerprint))
+	{
+		OutError = TEXT("skill_book_snapshot_identity_invalid");
+		return false;
+	}
+	for (const FMMOClientSkillCooldown& Cooldown : View.Cooldowns)
+	{
+		if (!View.LearnedSkills.ContainsByPredicate(
+			[&Cooldown](const FMMOClientLearnedSkill& Skill)
+			{
+				return Skill.SkillId == Cooldown.SkillId;
+			}))
+		{
+			OutError = TEXT("cooldown_references_unlearned_skill");
+			return false;
+		}
+	}
+	View.ServerTimestampMs = Snapshot.server_timestamp_ms;
+	View.RemainingSkillEnergy = Snapshot.remaining_skill_energy;
+
+	if (SkillBook.CharacterId != 0 && SkillBook.CharacterId != View.CharacterId)
+	{
+		OutError = TEXT("skill_book_character_conflict");
+		return false;
+	}
+	if ((SkillBook.Revision != 0 && View.Revision < SkillBook.Revision)
+		|| (SkillBook.CooldownRevision != 0
+			&& View.CooldownRevision < SkillBook.CooldownRevision))
+	{
+		OutError = TEXT("skill_book_snapshot_revision_regressed");
+		return false;
+	}
+
 	SkillBook = MoveTemp(View);
 	OnSkillBookChanged.Broadcast();
 	OutError.Reset();

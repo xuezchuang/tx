@@ -31,6 +31,7 @@ public:
 	const FYijianStatusDefinition* GetYijianStatusConfig(const FString& StatusId) const;
 	TArray<FYijianSkillDefinition> GetYijianSkillsBySchool(const FString& SchoolId) const;
 	const TArray<FYijianSkillDefinition>& GetYijianSkillCatalog() const { return YijianSkillCatalog; }
+	uint64 GetYijianSkillCatalogFingerprint() const { return YijianSkillCatalogFingerprint; }
 
 	UFUNCTION(BlueprintPure, Category = "RPG|Config")
 	bool HasLoadedConfigs() const { return bLoaded; }
@@ -61,6 +62,8 @@ private:
 	TMap<FString, FYijianSkillDefinition> YijianSkillsByCode;
 
 	TMap<int64, FString> YijianSkillCodeByNumericId;
+
+	uint64 YijianSkillCatalogFingerprint = 0;
 
 	UPROPERTY()
 	TMap<FString, FYijianStatusDefinition> YijianStatusesById;

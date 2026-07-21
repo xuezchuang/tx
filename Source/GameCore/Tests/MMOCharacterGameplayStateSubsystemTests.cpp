@@ -1,6 +1,7 @@
 #include "MMO/MMOCharacterGameplayStateSubsystem.h"
 
 #include "Engine/GameInstance.h"
+#include "MMO/Domain/SkillWireProtocol.h"
 #include "Misc/AutomationTest.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -95,6 +96,52 @@ bool FMMOCharacterQuestAggregateTest::RunTest(const FString& Parameters)
 		State->ApplyQuestJournal(Journal, Error));
 	TestEqual(TEXT("Rejected journal does not replace prior revision"),
 		State->GetQuestJournal().Revision, static_cast<int64>(5));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FMMOCharacterSkillBookSnapshotTest,
+	"GameCore.MMO.CharacterGameplay.SkillBookSnapshot",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FMMOCharacterSkillBookSnapshotTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	UMMOCharacterGameplayStateSubsystem* State = MakeCharacterGameplayStateSubsystem();
+	FString Error;
+	mmo::skill_wire::SkillBookWireResult Snapshot;
+	Snapshot.code = mmo::skill_wire::SkillBookResultCode::Success;
+	Snapshot.request_id = mmo::RequestId{1};
+	Snapshot.catalog_fingerprint = 12345;
+	Snapshot.character_id = mmo::CharacterId{2001};
+	Snapshot.caster_entity_id = mmo::EntityId{3001};
+	Snapshot.skill_book_revision = 2;
+	Snapshot.cooldown_revision = 3;
+	Snapshot.server_timestamp_ms = 10'000;
+	Snapshot.global_ready_at_ms = 11'500;
+	Snapshot.remaining_skill_energy = 80;
+	Snapshot.learned_skills.push_back({mmo::SkillId{11102}, 1, 9'000});
+	Snapshot.cooldowns.push_back({mmo::SkillId{11102}, {}, 0, 1, 40'000, 0});
+	TestTrue(TEXT("Matching atomic skill snapshot applies"),
+		State->ApplySkillBookSnapshot(Snapshot, 12345, Error));
+	const FMMOClientSkillBook View = State->GetSkillBook();
+	TestEqual(TEXT("Snapshot entity is retained"), View.CasterEntityId,
+		static_cast<int64>(3001));
+	TestEqual(TEXT("Snapshot catalog fingerprint is retained"),
+		View.CatalogFingerprint, static_cast<int64>(12345));
+	TestEqual(TEXT("Snapshot cooldown revision is retained"),
+		View.CooldownRevision, static_cast<int64>(3));
+	TestEqual(TEXT("Snapshot skill energy is retained"),
+		View.RemainingSkillEnergy, 80);
+
+	Snapshot.cooldown_revision = 2;
+	TestFalse(TEXT("Regressed atomic cooldown revision is rejected"),
+		State->ApplySkillBookSnapshot(Snapshot, 12345, Error));
+	Snapshot.cooldown_revision = 4;
+	TestFalse(TEXT("Catalog mismatch is rejected before commit"),
+		State->ApplySkillBookSnapshot(Snapshot, 54321, Error));
+	TestEqual(TEXT("Rejected snapshots preserve the previous aggregate"),
+		State->GetSkillBook().CooldownRevision, static_cast<int64>(3));
 	return true;
 }
 

@@ -6,6 +6,8 @@
 #include "Subsystems/GameInstanceSubsystem.h"
 #include "MMOCharacterGameplayStateSubsystem.generated.h"
 
+namespace mmo::skill_wire { struct SkillBookWireResult; }
+
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnMMOAuthoritativeSkillBookChangedSignature);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnMMOAuthoritativeQuestJournalChangedSignature);
 
@@ -26,6 +28,10 @@ public:
 	FOnMMOAuthoritativeQuestJournalChangedSignature OnQuestJournalChanged;
 
 	bool ApplySkillBook(const mmo::SkillBookState& Snapshot, FString& OutError);
+	bool ApplySkillBookSnapshot(
+		const mmo::skill_wire::SkillBookWireResult& Snapshot,
+		uint64 ExpectedCatalogFingerprint,
+		FString& OutError);
 	bool ApplySkillCooldowns(
 		const mmo::SkillCooldownCollectionState& Snapshot, FString& OutError);
 	bool ApplyQuestJournal(const mmo::QuestJournalState& Snapshot, FString& OutError);

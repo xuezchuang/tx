@@ -101,7 +101,9 @@ namespace mmo
 		PrerequisiteNotMet = 13,
 		Interrupted = 14,
 		Cancelled = 15,
-		ServerBusy = 16
+		ServerBusy = 16,
+		SessionUnavailable = 17,
+		DataNotConfirmed = 18
 	};
 
 	// Static skill configuration.

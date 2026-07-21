@@ -61,6 +61,22 @@ bool FYijianSkillCatalogValidationTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("There are 18 active skills"), ActiveCount, 18);
 	TestEqual(TEXT("There are three passives"), PassiveCount, 3);
 	TestEqual(TEXT("Seven source levels remain marked as preview"), PreviewLevelCount, 7);
+	TestTrue(TEXT("Yijian catalog fingerprint is stable and non-zero"),
+		Config->GetYijianSkillCatalogFingerprint() > 0);
+	const TArray<FYijianSkillDefinition> CoreLoopSkills = Skills.FilterByPredicate(
+		[](const FYijianSkillDefinition& Skill)
+		{
+			return Skill.ImplementationState == TEXT("CoreLoop");
+		});
+	TestEqual(TEXT("Exactly one skill is enabled for the phase-one core loop"),
+		CoreLoopSkills.Num(), 1);
+	if (CoreLoopSkills.Num() == 1)
+	{
+		TestEqual(TEXT("Shang Shan Ruo Shui is the phase-one sample"),
+			CoreLoopSkills[0].NumericSkillId, static_cast<int64>(11102));
+		TestTrue(TEXT("The phase-one sample level is source-confirmed"),
+			CoreLoopSkills[0].ReferenceLevelConfirmed);
+	}
 	const FYijianStatusDefinition* Rooted =
 		Config->GetYijianStatusConfig(TEXT("status_yijian_rooted"));
 	TestNotNull(TEXT("Rooted status is configured"), Rooted);

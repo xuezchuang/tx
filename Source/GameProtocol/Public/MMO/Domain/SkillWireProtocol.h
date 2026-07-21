@@ -12,9 +12,26 @@ namespace mmo::skill_wire
 {
 	inline constexpr std::uint16_t SchemaVersion = 1;
 	inline constexpr std::uint16_t CommandSkillCast = 3010;
+	inline constexpr std::uint16_t CommandSkillBook = 3011;
 	inline constexpr std::size_t CastRequestBytes = 48;
 	inline constexpr std::size_t CastResultBytes = 78;
+	inline constexpr std::size_t SkillBookRequestBytes = 18;
+	inline constexpr std::size_t SkillBookResultHeaderBytes = 76;
+	inline constexpr std::size_t LearnedSkillEntryBytes = 14;
+	inline constexpr std::size_t SkillCooldownEntryBytes = 28;
+	inline constexpr std::size_t MaximumSkillBookEntries = 64;
 	inline constexpr double DirectionScale = 1'000'000.0;
+
+	enum class SkillBookResultCode : std::uint8_t
+	{
+		Success = 0,
+		InvalidRequest = 1,
+		VersionMismatch = 2,
+		SessionUnavailable = 3,
+		CatalogMismatch = 4,
+		CatalogUnavailable = 5,
+		ServerBusy = 6
+	};
 
 	struct SkillCastWireResult
 	{
@@ -36,6 +53,26 @@ namespace mmo::skill_wire
 		// Client-local request context. This is populated after response correlation
 		// and is deliberately not serialized in the 78-byte server result.
 		TargetSpec original_target{};
+		bool synthetic_failure{};
+	};
+
+	struct SkillBookWireResult
+	{
+		std::uint16_t schema_version{SchemaVersion};
+		SkillBookResultCode code{SkillBookResultCode::InvalidRequest};
+		RequestId request_id{};
+		std::uint64_t catalog_fingerprint{};
+		CharacterId character_id{};
+		EntityId caster_entity_id{};
+		std::uint64_t skill_book_revision{};
+		std::uint64_t cooldown_revision{};
+		TimestampMs server_timestamp_ms{};
+		TimestampMs global_ready_at_ms{};
+		std::int32_t remaining_skill_energy{};
+		std::vector<LearnedSkillState> learned_skills{};
+		std::vector<SkillCooldownState> cooldowns{};
+
+		bool succeeded() const { return code == SkillBookResultCode::Success; }
 		bool synthetic_failure{};
 	};
 
@@ -220,7 +257,7 @@ namespace mmo::skill_wire
 			|| phase < static_cast<std::uint8_t>(SkillCastPhase::Requested)
 			|| phase > static_cast<std::uint8_t>(SkillCastPhase::Rejected)
 			|| failure < static_cast<std::uint8_t>(SkillCastFailureReason::None)
-			|| failure > static_cast<std::uint8_t>(SkillCastFailureReason::ServerBusy)) return false;
+			|| failure > static_cast<std::uint8_t>(SkillCastFailureReason::DataNotConfirmed)) return false;
 		result.caster_entity_id = EntityId{caster_id};
 		result.skill_id = SkillId{skill_id};
 		result.phase = static_cast<SkillCastPhase>(phase);
@@ -267,7 +304,7 @@ namespace mmo::skill_wire
 			|| static_cast<std::uint8_t>(result.failure_reason)
 				< static_cast<std::uint8_t>(SkillCastFailureReason::None)
 			|| static_cast<std::uint8_t>(result.failure_reason)
-				> static_cast<std::uint8_t>(SkillCastFailureReason::ServerBusy)
+				> static_cast<std::uint8_t>(SkillCastFailureReason::DataNotConfirmed)
 			|| result.started_at_ms < 0 || result.completes_at_ms < 0
 			|| result.server_timestamp_ms < 0 || result.skill_ready_at_ms < 0
 			|| result.global_ready_at_ms < 0 || result.remaining_skill_energy < 0)
@@ -309,5 +346,222 @@ namespace mmo::skill_wire
 		detail::append_u64(output, static_cast<std::uint64_t>(result.global_ready_at_ms));
 		detail::append_u32(output, static_cast<std::uint32_t>(result.remaining_skill_energy));
 		return output.size() == CastResultBytes;
+	}
+
+	inline bool EncodeSkillBookRequest(
+		RequestId request_id,
+		std::uint64_t catalog_fingerprint,
+		std::vector<std::uint8_t>& output)
+	{
+		if (!request_id.isValid() || catalog_fingerprint == 0) return false;
+		output.clear();
+		output.reserve(SkillBookRequestBytes);
+		detail::append_u16(output, SchemaVersion);
+		detail::append_u64(output, request_id.value);
+		detail::append_u64(output, catalog_fingerprint);
+		return output.size() == SkillBookRequestBytes;
+	}
+
+	inline bool DecodeSkillBookRequest(
+		std::span<const std::uint8_t> input,
+		RequestId& request_id,
+		std::uint64_t& catalog_fingerprint)
+	{
+		if (input.size() != SkillBookRequestBytes) return false;
+		std::size_t offset = 0;
+		std::uint16_t schema = 0;
+		return detail::read_u16(input, offset, schema)
+			&& schema == SchemaVersion
+			&& detail::read_u64(input, offset, request_id.value)
+			&& detail::read_u64(input, offset, catalog_fingerprint)
+			&& offset == input.size()
+			&& request_id.isValid()
+			&& catalog_fingerprint != 0;
+	}
+
+	inline bool IsValidSkillBookResult(const SkillBookWireResult& result)
+	{
+		if (result.schema_version != SchemaVersion || !result.request_id.isValid()
+			|| static_cast<std::uint8_t>(result.code)
+				> static_cast<std::uint8_t>(SkillBookResultCode::ServerBusy)
+			|| result.server_timestamp_ms < 0 || result.global_ready_at_ms < 0
+			|| result.remaining_skill_energy < 0
+			|| result.learned_skills.size() > MaximumSkillBookEntries
+			|| result.cooldowns.size() > MaximumSkillBookEntries)
+		{
+			return false;
+		}
+
+		if (!result.succeeded())
+		{
+			return !result.character_id.isValid() && !result.caster_entity_id.isValid()
+				&& result.skill_book_revision == 0 && result.cooldown_revision == 0
+				&& result.learned_skills.empty() && result.cooldowns.empty();
+		}
+		if (result.catalog_fingerprint == 0 || !result.character_id.isValid()
+			|| !result.caster_entity_id.isValid() || result.skill_book_revision == 0
+			|| result.cooldown_revision == 0)
+		{
+			return false;
+		}
+
+		for (std::size_t index = 0; index < result.learned_skills.size(); ++index)
+		{
+			const LearnedSkillState& learned = result.learned_skills[index];
+			if (!learned.skill_id.isValid() || learned.level == 0 || learned.learned_at_ms < 0)
+			{
+				return false;
+			}
+			for (std::size_t previous = 0; previous < index; ++previous)
+			{
+				if (result.learned_skills[previous].skill_id == learned.skill_id) return false;
+			}
+		}
+		for (std::size_t index = 0; index < result.cooldowns.size(); ++index)
+		{
+			const SkillCooldownState& cooldown = result.cooldowns[index];
+			if (!cooldown.skill_id.isValid() || cooldown.maximum_charges == 0
+				|| cooldown.available_charges > cooldown.maximum_charges
+				|| cooldown.ready_at_ms < 0 || cooldown.next_charge_at_ms < 0)
+			{
+				return false;
+			}
+			bool learned = false;
+			for (const LearnedSkillState& entry : result.learned_skills)
+			{
+				if (entry.skill_id == cooldown.skill_id)
+				{
+					learned = true;
+					break;
+				}
+			}
+			if (!learned) return false;
+			for (std::size_t previous = 0; previous < index; ++previous)
+			{
+				if (result.cooldowns[previous].skill_id == cooldown.skill_id) return false;
+			}
+		}
+		return true;
+	}
+
+	inline bool EncodeSkillBookResult(
+		const SkillBookWireResult& result,
+		std::vector<std::uint8_t>& output)
+	{
+		if (!IsValidSkillBookResult(result)) return false;
+		output.clear();
+		output.reserve(SkillBookResultHeaderBytes
+			+ result.learned_skills.size() * LearnedSkillEntryBytes
+			+ result.cooldowns.size() * SkillCooldownEntryBytes);
+		detail::append_u16(output, result.schema_version);
+		output.push_back(static_cast<std::uint8_t>(result.code));
+		output.push_back(0);
+		detail::append_u64(output, result.request_id.value);
+		detail::append_u64(output, result.catalog_fingerprint);
+		detail::append_u64(output, result.character_id.value);
+		detail::append_u64(output, result.caster_entity_id.value);
+		detail::append_u64(output, result.skill_book_revision);
+		detail::append_u64(output, result.cooldown_revision);
+		detail::append_u64(output, static_cast<std::uint64_t>(result.server_timestamp_ms));
+		detail::append_u64(output, static_cast<std::uint64_t>(result.global_ready_at_ms));
+		detail::append_u32(output, static_cast<std::uint32_t>(result.remaining_skill_energy));
+		detail::append_u16(output, static_cast<std::uint16_t>(result.learned_skills.size()));
+		detail::append_u16(output, static_cast<std::uint16_t>(result.cooldowns.size()));
+		for (const LearnedSkillState& learned : result.learned_skills)
+		{
+			detail::append_u32(output, learned.skill_id.value);
+			detail::append_u16(output, learned.level);
+			detail::append_u64(output, static_cast<std::uint64_t>(learned.learned_at_ms));
+		}
+		for (const SkillCooldownState& cooldown : result.cooldowns)
+		{
+			detail::append_u32(output, cooldown.skill_id.value);
+			detail::append_u32(output, cooldown.cooldown_group_id.value);
+			detail::append_u16(output, cooldown.available_charges);
+			detail::append_u16(output, cooldown.maximum_charges);
+			detail::append_u64(output, static_cast<std::uint64_t>(cooldown.ready_at_ms));
+			detail::append_u64(output, static_cast<std::uint64_t>(cooldown.next_charge_at_ms));
+		}
+		return output.size() == SkillBookResultHeaderBytes
+			+ result.learned_skills.size() * LearnedSkillEntryBytes
+			+ result.cooldowns.size() * SkillCooldownEntryBytes;
+	}
+
+	inline bool DecodeSkillBookResult(
+		std::span<const std::uint8_t> input,
+		SkillBookWireResult& result)
+	{
+		if (input.size() < SkillBookResultHeaderBytes) return false;
+		result = SkillBookWireResult{};
+		std::size_t offset = 0;
+		std::uint8_t code = 0;
+		std::uint64_t character_id = 0;
+		std::uint64_t caster_entity_id = 0;
+		std::uint32_t remaining_energy = 0;
+		std::uint16_t learned_count = 0;
+		std::uint16_t cooldown_count = 0;
+		if (!detail::read_u16(input, offset, result.schema_version)) return false;
+		code = input[offset++];
+		if (input[offset++] != 0
+			|| !detail::read_u64(input, offset, result.request_id.value)
+			|| !detail::read_u64(input, offset, result.catalog_fingerprint)
+			|| !detail::read_u64(input, offset, character_id)
+			|| !detail::read_u64(input, offset, caster_entity_id)
+			|| !detail::read_u64(input, offset, result.skill_book_revision)
+			|| !detail::read_u64(input, offset, result.cooldown_revision)) return false;
+		std::uint64_t server_timestamp = 0;
+		std::uint64_t global_ready_at = 0;
+		if (!detail::read_u64(input, offset, server_timestamp)
+			|| !detail::read_u64(input, offset, global_ready_at)
+			|| !detail::read_u32(input, offset, remaining_energy)
+			|| !detail::read_u16(input, offset, learned_count)
+			|| !detail::read_u16(input, offset, cooldown_count)
+			|| learned_count > MaximumSkillBookEntries
+			|| cooldown_count > MaximumSkillBookEntries
+			|| input.size() != SkillBookResultHeaderBytes
+				+ static_cast<std::size_t>(learned_count) * LearnedSkillEntryBytes
+				+ static_cast<std::size_t>(cooldown_count) * SkillCooldownEntryBytes)
+		{
+			return false;
+		}
+		result.code = static_cast<SkillBookResultCode>(code);
+		result.synthetic_failure = false;
+		result.character_id = CharacterId{character_id};
+		result.caster_entity_id = EntityId{caster_entity_id};
+		result.server_timestamp_ms = static_cast<TimestampMs>(server_timestamp);
+		result.global_ready_at_ms = static_cast<TimestampMs>(global_ready_at);
+		result.remaining_skill_energy = static_cast<std::int32_t>(remaining_energy);
+		result.learned_skills.reserve(learned_count);
+		for (std::uint16_t index = 0; index < learned_count; ++index)
+		{
+			std::uint32_t skill_id = 0;
+			std::uint16_t level = 0;
+			std::uint64_t learned_at = 0;
+			if (!detail::read_u32(input, offset, skill_id)
+				|| !detail::read_u16(input, offset, level)
+				|| !detail::read_u64(input, offset, learned_at)) return false;
+			result.learned_skills.push_back({
+				SkillId{skill_id}, level, static_cast<TimestampMs>(learned_at)});
+		}
+		result.cooldowns.reserve(cooldown_count);
+		for (std::uint16_t index = 0; index < cooldown_count; ++index)
+		{
+			std::uint32_t skill_id = 0;
+			std::uint32_t cooldown_group_id = 0;
+			std::uint16_t available_charges = 0;
+			std::uint16_t maximum_charges = 0;
+			std::uint64_t ready_at = 0;
+			std::uint64_t next_charge_at = 0;
+			if (!detail::read_u32(input, offset, skill_id)
+				|| !detail::read_u32(input, offset, cooldown_group_id)
+				|| !detail::read_u16(input, offset, available_charges)
+				|| !detail::read_u16(input, offset, maximum_charges)
+				|| !detail::read_u64(input, offset, ready_at)
+				|| !detail::read_u64(input, offset, next_charge_at)) return false;
+			result.cooldowns.push_back({SkillId{skill_id}, CooldownGroupId{cooldown_group_id},
+				available_charges, maximum_charges, static_cast<TimestampMs>(ready_at),
+				static_cast<TimestampMs>(next_charge_at)});
+		}
+		return offset == input.size() && IsValidSkillBookResult(result);
 	}
 }

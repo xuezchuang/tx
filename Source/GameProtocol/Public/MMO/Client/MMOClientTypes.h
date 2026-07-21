@@ -411,6 +411,9 @@ struct GAMEPROTOCOL_API FMMOClientSkillBook
 	int64 CharacterId = 0;
 
 	UPROPERTY(BlueprintReadOnly, Category = "MMO|Skill")
+	int64 CasterEntityId = 0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "MMO|Skill")
 	int64 Revision = 0;
 
 	UPROPERTY(BlueprintReadOnly, Category = "MMO|Skill")
@@ -418,6 +421,15 @@ struct GAMEPROTOCOL_API FMMOClientSkillBook
 
 	UPROPERTY(BlueprintReadOnly, Category = "MMO|Skill")
 	int64 GlobalCooldownReadyAtMs = 0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "MMO|Skill")
+	int64 CatalogFingerprint = 0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "MMO|Skill")
+	int64 ServerTimestampMs = 0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "MMO|Skill")
+	int32 RemainingSkillEnergy = -1;
 
 	UPROPERTY(BlueprintReadOnly, Category = "MMO|Skill")
 	TArray<FMMOClientLearnedSkill> LearnedSkills;
@@ -679,7 +691,9 @@ enum class EMMOClientSkillCastFailureReason : uint8
 	PrerequisiteNotMet = 13,
 	Interrupted = 14,
 	Cancelled = 15,
-	ServerBusy = 16
+	ServerBusy = 16,
+	SessionUnavailable = 17,
+	DataNotConfirmed = 18
 };
 
 UENUM(BlueprintType)

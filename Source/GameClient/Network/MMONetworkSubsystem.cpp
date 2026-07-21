@@ -2,7 +2,9 @@
 
 #include "Network/LegacyWireCodec.h"
 #include "Network/MMOClientSettings.h"
+#include "Config/ConfigManager.h"
 #include "MMO/Domain/MmoWireProtocol.h"
+#include "MMO/MMOCharacterGameplayStateSubsystem.h"
 #include "MMO/MMOClientStateSubsystem.h"
 
 #include "AddressInfoTypes.h"
@@ -27,6 +29,7 @@ namespace
 	constexpr uint16 CommandCharacterBootstrap = 10000;
 	constexpr uint16 CommandEquipItem = 10010;
 	constexpr uint16 CommandSkillCast = mmo::skill_wire::CommandSkillCast;
+	constexpr uint16 CommandSkillBook = mmo::skill_wire::CommandSkillBook;
 	constexpr int32 SecurityHashBytes = 35;
 	constexpr int32 MaximumQueuedFrames = 1024;
 
@@ -379,6 +382,51 @@ int64 UMMONetworkSubsystem::RequestSkillCast(
 		FPendingDomainRequest{CommandSkillCast,
 			FPlatformTime::Seconds() + GetDefault<UMMOClientSettings>()->DomainRequestTimeoutSeconds});
 	PendingSkillCasts.Add(RequestId.value, FPendingSkillCast{Command});
+	LastError.Reset();
+	return static_cast<int64>(RequestId.value);
+}
+
+int64 UMMONetworkSubsystem::RequestSkillBook()
+{
+	if (bResettingTransport || ConnectionState != EMMONetworkState::Connected
+		|| DesiredRole != EEndpointRole::Gate || !bWorldSessionReady)
+	{
+		LastError = TEXT("Skill book requires a ready Gate world session.");
+		return 0;
+	}
+	for (const TPair<uint64, FPendingDomainRequest>& Pending : PendingDomainRequests)
+	{
+		if (Pending.Value.Command == CommandSkillBook)
+		{
+			LastError = TEXT("A skill book request is already pending.");
+			return 0;
+		}
+	}
+	const UConfigManager* Config = GetGameInstance()
+		? GetGameInstance()->GetSubsystem<UConfigManager>() : nullptr;
+	const uint64 CatalogFingerprint = Config
+		? Config->GetYijianSkillCatalogFingerprint() : 0;
+	if (CatalogFingerprint == 0)
+	{
+		LastError = TEXT("The Yijian skill catalog is unavailable.");
+		return 0;
+	}
+
+	const mmo::RequestId RequestId = AllocateRequestId();
+	std::vector<std::uint8_t> Encoded;
+	if (!mmo::skill_wire::EncodeSkillBookRequest(
+			RequestId, CatalogFingerprint, Encoded)
+		|| !QueueFrame(CommandSkillBook,
+			TConstArrayView<uint8>(reinterpret_cast<const uint8*>(Encoded.data()),
+				static_cast<int32>(Encoded.size()))))
+	{
+		LastError = TEXT("Unable to encode or queue the skill book request.");
+		return 0;
+	}
+	PendingDomainRequests.Add(RequestId.value,
+		FPendingDomainRequest{CommandSkillBook,
+			FPlatformTime::Seconds()
+				+ GetDefault<UMMOClientSettings>()->DomainRequestTimeoutSeconds});
 	LastError.Reset();
 	return static_cast<int64>(RequestId.value);
 }
@@ -852,6 +900,48 @@ void UMMONetworkSubsystem::HandleFrame(uint16 Command, const TArray<uint8>& Payl
 		}
 		return;
 	}
+	else if (Command == CommandSkillBook)
+	{
+		mmo::skill_wire::SkillBookWireResult Result;
+		const std::span<const std::uint8_t> Bytes(
+			reinterpret_cast<const std::uint8_t*>(Payload.GetData()),
+			static_cast<std::size_t>(Payload.Num()));
+		if (!mmo::skill_wire::DecodeSkillBookResult(Bytes, Result)
+			|| !TakePendingDomainRequest(Command, Result.request_id))
+		{
+			UE_LOG(LogMMONetwork, Error,
+				TEXT("MMO skill book response is malformed or unsolicited."));
+			return;
+		}
+		if (Result.succeeded())
+		{
+			const UConfigManager* Config = GetGameInstance()
+				? GetGameInstance()->GetSubsystem<UConfigManager>() : nullptr;
+			UMMOCharacterGameplayStateSubsystem* State = GetGameInstance()
+				? GetGameInstance()->GetSubsystem<UMMOCharacterGameplayStateSubsystem>()
+				: nullptr;
+			FString ApplyError;
+			if (!Config || !State || !State->ApplySkillBookSnapshot(Result,
+				Config->GetYijianSkillCatalogFingerprint(), ApplyError))
+			{
+				LastError = !ApplyError.IsEmpty() ? ApplyError
+					: TEXT("MMO skill state subsystem or catalog is unavailable.");
+				UE_LOG(LogMMONetwork, Error,
+					TEXT("Decoded skill book could not be applied: %s"), *LastError);
+			}
+			else
+			{
+				LastError.Reset();
+			}
+		}
+		else
+		{
+			LastError = FString::Printf(TEXT("Skill book rejected (code %u)."),
+				static_cast<uint8>(Result.code));
+		}
+		OnSkillBookResultReceived.Broadcast(Result);
+		return;
+	}
 
 	OnFrameReceived.Broadcast(Command, Payload);
 }
@@ -953,6 +1043,14 @@ void UMMONetworkSubsystem::ExpireDomainRequests(double CurrentTimeSeconds)
 			}
 			PendingSkillCasts.Remove(RequestId);
 		}
+		else if (Pending.Command == CommandSkillBook)
+		{
+			mmo::skill_wire::SkillBookWireResult Result;
+			Result.request_id = mmo::RequestId{RequestId};
+			Result.code = mmo::skill_wire::SkillBookResultCode::ServerBusy;
+			Result.synthetic_failure = true;
+			OnSkillBookResultReceived.Broadcast(Result);
+		}
 	}
 }
 
@@ -992,6 +1090,16 @@ void UMMONetworkSubsystem::FailPendingDomainRequests(const char* ReasonKey)
 				OnSkillCastResultReceived.Broadcast(Result);
 			}
 			PendingSkillCasts.Remove(Pending.Key);
+		}
+		else if (Pending.Value.Command == CommandSkillBook)
+		{
+			mmo::skill_wire::SkillBookWireResult Result;
+			Result.request_id = mmo::RequestId{Pending.Key};
+			Result.code = FCStringAnsi::Strcmp(ReasonKey, "world_session_not_ready") == 0
+				? mmo::skill_wire::SkillBookResultCode::SessionUnavailable
+				: mmo::skill_wire::SkillBookResultCode::ServerBusy;
+			Result.synthetic_failure = true;
+			OnSkillBookResultReceived.Broadcast(Result);
 		}
 	}
 }

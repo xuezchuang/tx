@@ -145,8 +145,26 @@ float USkillComponent::GetCooldownRemaining(const FString& SkillId) const
 void USkillComponent::ApplyAuthoritativeSkillBook(const FMMOClientSkillBook& NewSkillBook)
 {
 	AuthoritativeSkillBook = NewSkillBook;
-	AuthoritativeGlobalReadyAtMs = FMath::Max(
-		AuthoritativeGlobalReadyAtMs, NewSkillBook.GlobalCooldownReadyAtMs);
+	AuthoritativeSkillReadyAtMs.Reset();
+	for (const FMMOClientSkillCooldown& Cooldown : NewSkillBook.Cooldowns)
+	{
+		AuthoritativeSkillReadyAtMs.Add(Cooldown.SkillId, Cooldown.ReadyAtMs);
+	}
+	AuthoritativeGlobalReadyAtMs = NewSkillBook.GlobalCooldownReadyAtMs;
+	if (NewSkillBook.ServerTimestampMs > 0)
+	{
+		AuthoritativeServerTimestampAtSyncMs = NewSkillBook.ServerTimestampMs;
+		AuthoritativeServerTimestampSyncSeconds = FPlatformTime::Seconds();
+	}
+	AuthoritativeRemainingSkillEnergy = NewSkillBook.RemainingSkillEnergy;
+	ActionBarSlots.RemoveAll([&NewSkillBook](const FMMOClientActionBarSlot& Slot)
+	{
+		return !NewSkillBook.LearnedSkills.ContainsByPredicate(
+			[&Slot](const FMMOClientLearnedSkill& Learned)
+			{
+				return Learned.SkillId == Slot.SkillId;
+			});
+	});
 	bAuthoritativeSkillBookActive = true;
 	OnAuthoritativeSkillStateChanged.Broadcast();
 }

@@ -285,6 +285,12 @@ bool UMMOClientBusinessSubsystem::NotifyWorldReady(int64 EntityId, FString& OutE
 			OutError = Network ? Network->GetLastError() : TEXT("network_subsystem_unavailable");
 			return false;
 		}
+		if (Network->RequestSkillBook() == 0)
+		{
+			OutError = Network->GetLastError();
+			Network->SetWorldSessionReady(false);
+			return false;
+		}
 		Session.ServerId = Network->GetServerId();
 	}
 
