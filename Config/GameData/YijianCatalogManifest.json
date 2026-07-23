@@ -1,0 +1,12 @@
+{
+  "ManifestFormatVersion": 1,
+  "AlgorithmVersion": 1,
+  "FingerprintAlgorithm": "fnv1a64-cr-stripped-ordered-pair-v1",
+  "SchemaVersion": 2,
+  "CatalogVersion": 3,
+  "SkillConfigSha256": "E14FAA1289A6614885C6961FE75AD89DA63F7CDF494000A698BE2217F5FB3A62",
+  "StatusConfigSha256": "94840D65E29B3749847DC335B97BAC7698E7B69FFA8EEF5D25D4B7E8A0D3CEDF",
+  "CompatibilityFingerprint": "0x5E37308E88362001",
+  "SkillCount": 21,
+  "StatusCount": 19
+}

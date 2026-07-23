@@ -98,6 +98,11 @@ struct GAMEPROTOCOL_API FYijianSkillLevelConfig
 	UPROPERTY(EditAnywhere, BlueprintReadOnly)
 	int32 SkillEnergyCost = 0;
 
+	// Confirmed, Unknown, or NotApplicable. Active zero-cost values must never
+	// be treated as confirmed unless this field explicitly says Confirmed.
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	FString SkillEnergyCostEvidence = TEXT("Confirmed");
+
 	UPROPERTY(EditAnywhere, BlueprintReadOnly)
 	int32 CastTimeMs = 0;
 
@@ -107,7 +112,8 @@ struct GAMEPROTOCOL_API FYijianSkillLevelConfig
 	UPROPERTY(EditAnywhere, BlueprintReadOnly)
 	int32 GlobalCooldownMs = 0;
 
-	// Source-game range units. Runtime conversion is 1 unit = 100 UE centimeters.
+	// Source-game range units. The conversion scale lives on the catalog and
+	// remains reference-only until RangeUnitScaleConfirmed is true.
 	UPROPERTY(EditAnywhere, BlueprintReadOnly)
 	double RangeUnits = 0.0;
 
@@ -122,6 +128,57 @@ struct GAMEPROTOCOL_API FYijianSkillLevelConfig
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly)
 	TArray<FYijianSkillEffectConfig> Effects;
+};
+
+USTRUCT(BlueprintType)
+struct GAMEPROTOCOL_API FYijianSkillCurrencyCostConfig
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	FString CurrencyId;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	int64 Amount = 0;
+};
+
+USTRUCT(BlueprintType)
+struct GAMEPROTOCOL_API FYijianRequiredSkillConfig
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	int64 NumericSkillId = 0;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	int32 MinimumLevel = 1;
+};
+
+USTRUCT(BlueprintType)
+struct GAMEPROTOCOL_API FYijianSkillLearningRuleConfig
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	int32 TargetLevel = 0;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	int32 RequiredCharacterLevel = 0;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	FString RequiredRealmId;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	int32 SkillPointCost = 0;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	TArray<FYijianSkillCurrencyCostConfig> CurrencyCosts;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	TArray<FYijianRequiredSkillConfig> RequiredSkills;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	TArray<int64> RequiredQuestIds;
 };
 
 USTRUCT(BlueprintType)
@@ -162,6 +219,11 @@ struct GAMEPROTOCOL_API FYijianSkillDefinition
 	UPROPERTY(EditAnywhere, BlueprintReadOnly)
 	FString RequiredWeaponTag;
 
+	// Confirmed or Unknown. Empty RequiredWeaponTag plus Unknown does not mean
+	// that the skill has no equipment requirement.
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	FString RequiredWeaponEvidence = TEXT("Confirmed");
+
 	UPROPERTY(EditAnywhere, BlueprintReadOnly)
 	FString ExclusiveGroup;
 
@@ -176,6 +238,17 @@ struct GAMEPROTOCOL_API FYijianSkillDefinition
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly)
 	bool ReferenceLevelConfirmed = false;
+
+	// Unknown or Confirmed. Confirmed rules must contain one canonical row for
+	// every target level from 1 through MaximumLevel.
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	FString LearningRulesEvidence = TEXT("Unknown");
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	int32 MaximumLevel = 0;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	TArray<FYijianSkillLearningRuleConfig> LearningRules;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly)
 	FString ImplementationState;
@@ -205,6 +278,14 @@ struct GAMEPROTOCOL_API FYijianSkillDefinition
 	}
 
 	bool IsPassive() const { return Category.Equals(TEXT("Passive"), ESearchCase::IgnoreCase); }
+	bool IsRuntimeFullyExecutable() const
+	{
+		return ImplementationState.Equals(TEXT("FullyExecutable"), ESearchCase::CaseSensitive);
+	}
+	bool IsLifecycleSample() const
+	{
+		return ImplementationState.Equals(TEXT("CoreLoop"), ESearchCase::CaseSensitive);
+	}
 };
 
 USTRUCT()
@@ -217,6 +298,15 @@ struct GAMEPROTOCOL_API FYijianSkillCatalog
 
 	UPROPERTY()
 	FString Faction;
+
+	UPROPERTY()
+	double RangeUnitCentimeters = 0.0;
+
+	UPROPERTY()
+	bool RangeUnitScaleConfirmed = false;
+
+	UPROPERTY()
+	bool LearningRulesConfirmed = false;
 
 	UPROPERTY()
 	TArray<FYijianSkillDefinition> Skills;
@@ -241,6 +331,9 @@ USTRUCT(BlueprintType)
 struct GAMEPROTOCOL_API FYijianStatusDefinition
 {
 	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	int64 NumericStatusId = 0;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly)
 	FString StatusId;

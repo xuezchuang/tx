@@ -9,6 +9,14 @@
 class UMMOClientFeature;
 class UMMONetworkSubsystem;
 enum class EMMONetworkState : uint8;
+namespace mmo
+{
+	struct CharacterBootstrapResult;
+}
+namespace mmo::world_session_wire
+{
+	struct WorldSessionDescriptor;
+}
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(
 	FOnMMOClientSessionPhaseChangedSignature,
@@ -178,6 +186,10 @@ private:
 	void InitializeConfiguredFeatures();
 	void ActivateConfiguredFeatures();
 	void HandleNetworkStateChanged(EMMONetworkState OldState, EMMONetworkState NewState);
+	void HandleCharacterBootstrap(
+		const mmo::CharacterBootstrapResult& Result);
+	void HandleWorldSessionDescriptor(
+		const mmo::world_session_wire::WorldSessionDescriptor& Descriptor);
 	void TransitionSession(EMMOClientSessionPhase NewPhase);
 	void TransitionSessionForReset(EMMOClientSessionPhase NewPhase);
 	void BroadcastSessionContextIfChanged();
@@ -211,6 +223,9 @@ private:
 
 	TWeakObjectPtr<UMMONetworkSubsystem> NetworkSubsystem;
 	FDelegateHandle NetworkStateChangedHandle;
+	FDelegateHandle CharacterBootstrapHandle;
+	FDelegateHandle WorldSessionDescriptorHandle;
+	int64 LastWorldSessionIssuedAtMs = 0;
 	bool bInitialized = false;
 	bool bConfiguredFeaturesActivated = false;
 	bool bDisconnectStateInvalidated = false;

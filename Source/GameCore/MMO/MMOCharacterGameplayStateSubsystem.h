@@ -31,6 +31,8 @@ public:
 	bool ApplySkillBookSnapshot(
 		const mmo::skill_wire::SkillBookWireResult& Snapshot,
 		uint64 ExpectedCatalogFingerprint,
+		int64 ExpectedCharacterId,
+		int64 ExpectedCasterEntityId,
 		FString& OutError);
 	bool ApplySkillCooldowns(
 		const mmo::SkillCooldownCollectionState& Snapshot, FString& OutError);

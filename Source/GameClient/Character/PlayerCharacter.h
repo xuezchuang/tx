@@ -23,6 +23,8 @@ class UMMOClientMovementStateSubsystem;
 class UMMONetworkSubsystem;
 class UQuestComponent;
 class USpringArmComponent;
+struct FMMOClientRuntimeRecoveryApplied;
+struct FMMOClientRuntimeResourceState;
 struct FYijianSkillDefinition;
 
 UCLASS()
@@ -125,6 +127,9 @@ protected:
 	float QinggongCooldown = 2.5f;
 
 private:
+#if WITH_DEV_AUTOMATION_TESTS
+	friend class FMMOPlayerRuntimeResourceProjectionTest;
+#endif
 	bool bSprinting = false;
 	float LastQinggongTime = -1000.0f;
 	float TargetRefreshAccumulator = 0.0f;
@@ -141,12 +146,20 @@ private:
 	TWeakObjectPtr<UMMONetworkSubsystem> MMONetworkSubsystem;
 	FDelegateHandle SkillCastResultHandle;
 	FDelegateHandle NetworkStateChangedHandle;
+	FDelegateHandle RuntimeRecoveryAppliedHandle;
 
 	void BindMMOClientState();
 	UFUNCTION()
 	void HandleMMOClientStateChanged();
 	UFUNCTION()
 	void HandleMMOSkillCastsChanged(int64 CasterEntityId);
+	UFUNCTION()
+	void HandleMMORuntimeResourceChanged(
+		int64 EntityId, EMMOClientResourceType ResourceType);
+	UFUNCTION()
+	void HandleMMORuntimeSkillCooldownChanged(int64 SkillId);
+	UFUNCTION()
+	void HandleMMOCombatStateCleared();
 	UFUNCTION()
 	void HandleMMOSkillBookChanged();
 	UFUNCTION()
@@ -156,7 +169,16 @@ private:
 	UFUNCTION()
 	void HandleMMOSkillCastRequested(const FMMOClientSkillCastIntent& Intent);
 	void HandleMMOSkillCastResult(const mmo::skill_wire::SkillCastWireResult& Result);
+	void HandleMMORuntimeRecoveryApplied(
+		const FMMOClientRuntimeRecoveryApplied& Applied);
 	void HandleMMONetworkStateChanged(EMMONetworkState OldState, EMMONetworkState NewState);
+	static bool ApplyMMORuntimeResourceProjection(
+		int64 LocalEntityId,
+		const FMMOClientRuntimeResourceState& Projection,
+		UAttributeComponent* Attributes,
+		USkillComponent* Skills);
+	static void ClearMMORuntimeProjectionState(
+		UAttributeComponent* Attributes, USkillComponent* Skills);
 	bool BuildMMOSkillTarget(const FYijianSkillDefinition& Skill, FMMOClientTargetSpec& OutTarget) const;
 	void InitializeDefaultSkillActionBar();
 	void BuildDefaultInputMapping();

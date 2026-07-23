@@ -13,9 +13,12 @@ namespace mmo::skill_wire
 	inline constexpr std::uint16_t SchemaVersion = 1;
 	inline constexpr std::uint16_t CommandSkillCast = 3010;
 	inline constexpr std::uint16_t CommandSkillBook = 3011;
+	inline constexpr std::uint16_t CommandSkillBookMutation = 3012;
 	inline constexpr std::size_t CastRequestBytes = 48;
 	inline constexpr std::size_t CastResultBytes = 78;
 	inline constexpr std::size_t SkillBookRequestBytes = 18;
+	inline constexpr std::size_t SkillBookMutationRequestBytes = 36;
+	inline constexpr std::size_t SkillBookMutationResultBytes = 54;
 	inline constexpr std::size_t SkillBookResultHeaderBytes = 76;
 	inline constexpr std::size_t LearnedSkillEntryBytes = 14;
 	inline constexpr std::size_t SkillCooldownEntryBytes = 28;
@@ -31,6 +34,76 @@ namespace mmo::skill_wire
 		CatalogMismatch = 4,
 		CatalogUnavailable = 5,
 		ServerBusy = 6
+	};
+
+	enum class SkillBookMutationOperation : std::uint8_t
+	{
+		Learn = 1,
+		Upgrade = 2
+	};
+
+	enum class SkillBookMutationResultCode : std::uint8_t
+	{
+		Success = 0,
+		InvalidRequest = 1,
+		VersionMismatch = 2,
+		SessionUnavailable = 3,
+		CatalogMismatch = 4,
+		CatalogUnavailable = 5,
+		ServerBusy = 6,
+		RevisionConflict = 7,
+		UnknownSkill = 8,
+		AlreadyLearned = 9,
+		NotLearned = 10,
+		LevelMismatch = 11,
+		DataNotConfirmed = 12,
+		MaximumLevelReached = 13,
+		PrerequisiteNotMet = 14,
+		InsufficientCost = 15,
+		PersistenceFailed = 16
+	};
+
+	[[nodiscard]] constexpr bool RequiresAuthoritativeSkillBookResync(
+		const SkillBookMutationResultCode code) noexcept
+	{
+		return code == SkillBookMutationResultCode::Success
+			|| code == SkillBookMutationResultCode::RevisionConflict
+			|| code == SkillBookMutationResultCode::AlreadyLearned
+			|| code == SkillBookMutationResultCode::NotLearned
+			|| code == SkillBookMutationResultCode::LevelMismatch
+			|| code == SkillBookMutationResultCode::PersistenceFailed;
+	}
+
+	struct SkillBookMutationWireRequest
+	{
+		std::uint16_t schema_version{SchemaVersion};
+		SkillBookMutationOperation operation{SkillBookMutationOperation::Learn};
+		RequestId request_id{};
+		std::uint64_t catalog_fingerprint{};
+		std::uint64_t expected_skill_book_revision{};
+		SkillId skill_id{};
+		std::uint16_t expected_current_level{};
+	};
+
+	struct SkillBookMutationWireResult
+	{
+		std::uint16_t schema_version{SchemaVersion};
+		SkillBookMutationResultCode code{
+			SkillBookMutationResultCode::InvalidRequest};
+		SkillBookMutationOperation operation{SkillBookMutationOperation::Learn};
+		RequestId request_id{};
+		std::uint64_t catalog_fingerprint{};
+		std::uint64_t authoritative_skill_book_revision{};
+		SkillId skill_id{};
+		std::uint16_t result_level{};
+		TimestampMs learned_at_ms{};
+		TimestampMs server_timestamp_ms{};
+
+		[[nodiscard]] bool succeeded() const noexcept
+		{
+			return code == SkillBookMutationResultCode::Success;
+		}
+		bool synthetic_failure{};
 	};
 
 	struct SkillCastWireResult
@@ -563,5 +636,169 @@ namespace mmo::skill_wire
 				static_cast<TimestampMs>(next_charge_at)});
 		}
 		return offset == input.size() && IsValidSkillBookResult(result);
+	}
+
+	inline bool IsValidSkillBookMutationRequest(
+		const SkillBookMutationWireRequest& request)
+	{
+		if (request.schema_version != SchemaVersion
+			|| !request.request_id.isValid()
+			|| request.catalog_fingerprint == 0
+			|| request.expected_skill_book_revision == 0
+			|| !request.skill_id.isValid())
+		{
+			return false;
+		}
+		switch (request.operation)
+		{
+		case SkillBookMutationOperation::Learn:
+			return request.expected_current_level == 0;
+		case SkillBookMutationOperation::Upgrade:
+			return request.expected_current_level != 0;
+		}
+		return false;
+	}
+
+	inline bool EncodeSkillBookMutationRequest(
+		const SkillBookMutationWireRequest& request,
+		std::vector<std::uint8_t>& output)
+	{
+		if (!IsValidSkillBookMutationRequest(request)) return false;
+		output.clear();
+		output.reserve(SkillBookMutationRequestBytes);
+		detail::append_u16(output, request.schema_version);
+		output.push_back(static_cast<std::uint8_t>(request.operation));
+		output.push_back(0);
+		detail::append_u64(output, request.request_id.value);
+		detail::append_u64(output, request.catalog_fingerprint);
+		detail::append_u64(output, request.expected_skill_book_revision);
+		detail::append_u32(output, request.skill_id.value);
+		detail::append_u16(output, request.expected_current_level);
+		detail::append_u16(output, 0);
+		return output.size() == SkillBookMutationRequestBytes;
+	}
+
+	inline bool DecodeSkillBookMutationRequest(
+		std::span<const std::uint8_t> input,
+		SkillBookMutationWireRequest& request)
+	{
+		if (input.size() != SkillBookMutationRequestBytes) return false;
+		request = {};
+		std::size_t offset = 0;
+		std::uint8_t operation = 0;
+		std::uint16_t reserved = 0;
+		std::uint32_t skill_id = 0;
+		if (!detail::read_u16(input, offset, request.schema_version)
+			|| offset + 2 > input.size()) return false;
+		operation = input[offset++];
+		if (input[offset++] != 0
+			|| !detail::read_u64(input, offset, request.request_id.value)
+			|| !detail::read_u64(input, offset, request.catalog_fingerprint)
+			|| !detail::read_u64(input, offset,
+				request.expected_skill_book_revision)
+			|| !detail::read_u32(input, offset, skill_id)
+			|| !detail::read_u16(input, offset, request.expected_current_level)
+			|| !detail::read_u16(input, offset, reserved)
+			|| reserved != 0)
+		{
+			return false;
+		}
+		request.operation = static_cast<SkillBookMutationOperation>(operation);
+		request.skill_id = SkillId{skill_id};
+		return offset == input.size() && IsValidSkillBookMutationRequest(request);
+	}
+
+	inline bool IsValidSkillBookMutationResult(
+		const SkillBookMutationWireResult& result)
+	{
+		if (result.schema_version != SchemaVersion
+			|| !result.request_id.isValid()
+			|| result.catalog_fingerprint == 0
+			|| !result.skill_id.isValid()
+			|| result.server_timestamp_ms < 0
+			|| static_cast<std::uint8_t>(result.operation)
+				< static_cast<std::uint8_t>(SkillBookMutationOperation::Learn)
+			|| static_cast<std::uint8_t>(result.operation)
+				> static_cast<std::uint8_t>(SkillBookMutationOperation::Upgrade)
+			|| static_cast<std::uint8_t>(result.code)
+				> static_cast<std::uint8_t>(
+					SkillBookMutationResultCode::PersistenceFailed))
+		{
+			return false;
+		}
+		if (result.learned_at_ms < 0
+			|| (result.result_level == 0 && result.learned_at_ms != 0))
+		{
+			return false;
+		}
+		if (result.succeeded())
+		{
+			return result.authoritative_skill_book_revision != 0
+				&& result.result_level != 0;
+		}
+		return true;
+	}
+
+	inline bool EncodeSkillBookMutationResult(
+		const SkillBookMutationWireResult& result,
+		std::vector<std::uint8_t>& output)
+	{
+		if (!IsValidSkillBookMutationResult(result)) return false;
+		output.clear();
+		output.reserve(SkillBookMutationResultBytes);
+		detail::append_u16(output, result.schema_version);
+		output.push_back(static_cast<std::uint8_t>(result.code));
+		output.push_back(static_cast<std::uint8_t>(result.operation));
+		detail::append_u16(output, 0);
+		detail::append_u64(output, result.request_id.value);
+		detail::append_u64(output, result.catalog_fingerprint);
+		detail::append_u64(output, result.authoritative_skill_book_revision);
+		detail::append_u32(output, result.skill_id.value);
+		detail::append_u16(output, result.result_level);
+		detail::append_u16(output, 0);
+		detail::append_u64(output,
+			static_cast<std::uint64_t>(result.learned_at_ms));
+		detail::append_u64(output,
+			static_cast<std::uint64_t>(result.server_timestamp_ms));
+		return output.size() == SkillBookMutationResultBytes;
+	}
+
+	inline bool DecodeSkillBookMutationResult(
+		std::span<const std::uint8_t> input,
+		SkillBookMutationWireResult& result)
+	{
+		if (input.size() != SkillBookMutationResultBytes) return false;
+		result = {};
+		std::size_t offset = 0;
+		std::uint8_t code = 0;
+		std::uint8_t operation = 0;
+		std::uint16_t reserved = 0;
+		std::uint32_t skill_id = 0;
+		std::uint64_t learned_at = 0;
+		std::uint64_t server_timestamp = 0;
+		if (!detail::read_u16(input, offset, result.schema_version)
+			|| offset + 2 > input.size()) return false;
+		code = input[offset++];
+		operation = input[offset++];
+		if (!detail::read_u16(input, offset, reserved) || reserved != 0
+			|| !detail::read_u64(input, offset, result.request_id.value)
+			|| !detail::read_u64(input, offset, result.catalog_fingerprint)
+			|| !detail::read_u64(input, offset,
+				result.authoritative_skill_book_revision)
+			|| !detail::read_u32(input, offset, skill_id)
+			|| !detail::read_u16(input, offset, result.result_level)
+			|| !detail::read_u16(input, offset, reserved) || reserved != 0
+			|| !detail::read_u64(input, offset, learned_at)
+			|| !detail::read_u64(input, offset, server_timestamp))
+		{
+			return false;
+		}
+		result.code = static_cast<SkillBookMutationResultCode>(code);
+		result.operation = static_cast<SkillBookMutationOperation>(operation);
+		result.skill_id = SkillId{skill_id};
+		result.learned_at_ms = static_cast<TimestampMs>(learned_at);
+		result.server_timestamp_ms = static_cast<TimestampMs>(server_timestamp);
+		result.synthetic_failure = false;
+		return offset == input.size() && IsValidSkillBookMutationResult(result);
 	}
 }

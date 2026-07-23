@@ -20,5 +20,7 @@ public class GameCore : ModuleRules
 			"Json",
 			"JsonUtilities"
 		});
+
+		AddEngineThirdPartyPrivateStaticDependencies(Target, "OpenSSL");
 	}
 }

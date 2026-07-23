@@ -1,10 +1,13 @@
 #include "UI/SkillActionBarSlotWidget.h"
 
+#include "Character/PlayerCharacter.h"
 #include "Components/Border.h"
 #include "Components/CanvasPanelSlot.h"
 #include "Components/Image.h"
 #include "Components/TextBlock.h"
 #include "Engine/Texture2D.h"
+#include "GameFramework/PlayerController.h"
+#include "InputCoreTypes.h"
 
 namespace
 {
@@ -37,10 +40,38 @@ void USkillActionBarSlotWidget::NativePreConstruct()
 	}
 }
 
-void USkillActionBarSlotWidget::InitializeRuntimeSlot(const int32 InHotkeyIndex)
+void USkillActionBarSlotWidget::InitializeRuntimeSlot(
+	const int32 InActionBarSlotIndex,
+	const int32 InHotkeyIndex)
 {
+	ActionBarSlotIndex = InActionBarSlotIndex;
 	HotkeyIndex = FMath::Clamp(InHotkeyIndex, 0, 10);
 	RefreshHotkey();
+}
+
+FReply USkillActionBarSlotWidget::NativeOnMouseButtonDown(
+	const FGeometry& InGeometry,
+	const FPointerEvent& InMouseEvent)
+{
+	if (InMouseEvent.GetEffectingButton() == EKeys::LeftMouseButton
+		&& IsRuntimeSkillSlot()
+		&& ActionBarSlotIndex >= 0)
+	{
+		if (BoundNumericSkillId > 0)
+		{
+			APlayerController* PlayerController = GetOwningPlayer();
+			APlayerCharacter* Player = PlayerController
+				? Cast<APlayerCharacter>(PlayerController->GetPawn()) : nullptr;
+			if (Player)
+			{
+				Player->CastSkillSlot(ActionBarSlotIndex);
+			}
+		}
+		// Keep rejected or empty UI clicks from falling through to gameplay
+		// input (for example the left-mouse basic attack binding).
+		return FReply::Handled();
+	}
+	return Super::NativeOnMouseButtonDown(InGeometry, InMouseEvent);
 }
 
 bool USkillActionBarSlotWidget::MatchesBinding(
@@ -75,8 +106,11 @@ void USkillActionBarSlotWidget::ClearBinding()
 
 void USkillActionBarSlotWidget::ApplyRuntimeState(
 	const bool bHasResources,
+	const bool bHasAvailableCharge,
 	const float RemainingSeconds,
-	const float TotalDurationSeconds)
+	const float TotalDurationSeconds,
+	const int32 AvailableCharges,
+	const int32 MaximumCharges)
 {
 	if (BoundSkillId.IsEmpty())
 	{
@@ -90,12 +124,18 @@ void USkillActionBarSlotWidget::ApplyRuntimeState(
 		? ESkillActionBarSlotVisualState::Unavailable
 		: (bOnCooldown
 			? ESkillActionBarSlotVisualState::Cooldown
-			: ESkillActionBarSlotVisualState::Ready));
+			: (bHasAvailableCharge
+				? ESkillActionBarSlotVisualState::Ready
+				: ESkillActionBarSlotVisualState::Unavailable)));
 	SetCooldown(
 		RemainingSeconds,
 		TotalDurationSeconds > KINDA_SMALL_NUMBER
 			? FMath::Clamp(RemainingSeconds / TotalDurationSeconds, 0.0f, 1.0f)
 			: 0.0f);
+	if (!bOnCooldown)
+	{
+		ShowChargeCount(AvailableCharges, MaximumCharges);
+	}
 }
 
 const FString& USkillActionBarSlotWidget::GetBoundSkillId() const
@@ -149,7 +189,7 @@ void USkillActionBarSlotWidget::SetCooldown(
 	const float RemainingSeconds,
 	const float RemainingRatio)
 {
-	if (RemainingSeconds <= KINDA_SMALL_NUMBER || RemainingRatio <= 0.0f)
+	if (RemainingSeconds <= KINDA_SMALL_NUMBER)
 	{
 		HideCooldown();
 		return;
@@ -157,13 +197,22 @@ void USkillActionBarSlotWidget::SetCooldown(
 
 	if (CooldownOverlay)
 	{
-		CooldownOverlay->SetVisibility(ESlateVisibility::HitTestInvisible);
-		if (UCanvasPanelSlot* OverlaySlot = Cast<UCanvasPanelSlot>(CooldownOverlay->Slot))
+		const bool bProgressDurationKnown = RemainingRatio > 0.0f;
+		CooldownOverlay->SetVisibility(bProgressDurationKnown
+			? ESlateVisibility::HitTestInvisible
+			: ESlateVisibility::Collapsed);
+		if (bProgressDurationKnown)
 		{
-			const float OverlaySize = FMath::Max(OverlaySlot->GetSize().X, 1.0f);
-			OverlaySlot->SetSize(FVector2D(
-				OverlaySize,
-				OverlaySize * FMath::Clamp(RemainingRatio, 0.0f, 1.0f)));
+			if (UCanvasPanelSlot* OverlaySlot =
+				Cast<UCanvasPanelSlot>(CooldownOverlay->Slot))
+			{
+				const float OverlaySize = FMath::Max(
+					OverlaySlot->GetSize().X, 1.0f);
+				OverlaySlot->SetSize(FVector2D(
+					OverlaySize,
+					OverlaySize * FMath::Clamp(
+						RemainingRatio, 0.0f, 1.0f)));
+			}
 		}
 	}
 	if (CooldownText)
@@ -242,4 +291,17 @@ void USkillActionBarSlotWidget::HideCooldown()
 		CooldownText->SetText(FText::GetEmpty());
 		CooldownText->SetVisibility(ESlateVisibility::Hidden);
 	}
+}
+
+void USkillActionBarSlotWidget::ShowChargeCount(
+	const int32 AvailableCharges,
+	const int32 MaximumCharges)
+{
+	if (!CooldownText || MaximumCharges <= 1)
+	{
+		return;
+	}
+	CooldownText->SetText(FText::AsNumber(
+		FMath::Clamp(AvailableCharges, 0, MaximumCharges)));
+	CooldownText->SetVisibility(ESlateVisibility::HitTestInvisible);
 }

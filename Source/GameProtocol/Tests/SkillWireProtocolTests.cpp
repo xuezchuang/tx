@@ -324,4 +324,179 @@ bool FMMOSkillBookWireValidationTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FMMOSkillBookMutationWireRoundTripTest,
+	"GameProtocol.Skill.BookMutationWireRoundTrip",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FMMOSkillBookMutationWireRoundTripTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	mmo::skill_wire::SkillBookMutationWireRequest Request;
+	Request.operation = mmo::skill_wire::SkillBookMutationOperation::Upgrade;
+	Request.request_id = mmo::RequestId{0x0102030405060708ULL};
+	Request.catalog_fingerprint = 0x1112131415161718ULL;
+	Request.expected_skill_book_revision = 0x2122232425262728ULL;
+	Request.skill_id = mmo::SkillId{0x11223344U};
+	Request.expected_current_level = 0x5566U;
+
+	std::vector<std::uint8_t> Encoded;
+	TestTrue(TEXT("Skill-book mutation request encodes"),
+		mmo::skill_wire::EncodeSkillBookMutationRequest(Request, Encoded));
+	const std::vector<std::uint8_t> ExpectedRequest = {
+		0x01,0x00, 0x02,0x00,
+		0x08,0x07,0x06,0x05,0x04,0x03,0x02,0x01,
+		0x18,0x17,0x16,0x15,0x14,0x13,0x12,0x11,
+		0x28,0x27,0x26,0x25,0x24,0x23,0x22,0x21,
+		0x44,0x33,0x22,0x11, 0x66,0x55, 0x00,0x00};
+	TestTrue(TEXT("Mutation request matches the server golden fixture"),
+		Encoded == ExpectedRequest);
+
+	mmo::skill_wire::SkillBookMutationWireRequest DecodedRequest;
+	TestTrue(TEXT("Skill-book mutation request decodes"),
+		mmo::skill_wire::DecodeSkillBookMutationRequest(Encoded, DecodedRequest));
+	TestEqual(TEXT("Mutation operation round trips"),
+		static_cast<uint8>(DecodedRequest.operation),
+		static_cast<uint8>(mmo::skill_wire::SkillBookMutationOperation::Upgrade));
+	TestEqual(TEXT("Expected skill-book revision round trips"),
+		DecodedRequest.expected_skill_book_revision,
+		static_cast<std::uint64_t>(0x2122232425262728ULL));
+	TestEqual(TEXT("Expected current level round trips"),
+		DecodedRequest.expected_current_level, static_cast<std::uint16_t>(0x5566U));
+
+	mmo::skill_wire::SkillBookMutationWireResult Result;
+	Result.code = mmo::skill_wire::SkillBookMutationResultCode::Success;
+	Result.operation = Request.operation;
+	Result.request_id = Request.request_id;
+	Result.catalog_fingerprint = Request.catalog_fingerprint;
+	Result.authoritative_skill_book_revision = Request.expected_skill_book_revision;
+	Result.skill_id = Request.skill_id;
+	Result.result_level = Request.expected_current_level;
+	Result.learned_at_ms = 0x3132333435363738LL;
+	Result.server_timestamp_ms = 0x4142434445464748LL;
+	TestTrue(TEXT("Skill-book mutation result encodes"),
+		mmo::skill_wire::EncodeSkillBookMutationResult(Result, Encoded));
+	const std::vector<std::uint8_t> ExpectedResult = {
+		0x01,0x00, 0x00,0x02, 0x00,0x00,
+		0x08,0x07,0x06,0x05,0x04,0x03,0x02,0x01,
+		0x18,0x17,0x16,0x15,0x14,0x13,0x12,0x11,
+		0x28,0x27,0x26,0x25,0x24,0x23,0x22,0x21,
+		0x44,0x33,0x22,0x11, 0x66,0x55, 0x00,0x00,
+		0x38,0x37,0x36,0x35,0x34,0x33,0x32,0x31,
+		0x48,0x47,0x46,0x45,0x44,0x43,0x42,0x41};
+	TestTrue(TEXT("Mutation result matches the server golden fixture"),
+		Encoded == ExpectedResult);
+
+	mmo::skill_wire::SkillBookMutationWireResult DecodedResult;
+	DecodedResult.synthetic_failure = true;
+	TestTrue(TEXT("Skill-book mutation result decodes"),
+		mmo::skill_wire::DecodeSkillBookMutationResult(Encoded, DecodedResult));
+	TestFalse(TEXT("Synthetic mutation failures are never decoded from the wire"),
+		DecodedResult.synthetic_failure);
+	TestEqual(TEXT("Authoritative mutation revision round trips"),
+		DecodedResult.authoritative_skill_book_revision,
+		Request.expected_skill_book_revision);
+	TestEqual(TEXT("Mutation learned timestamp round trips"),
+		DecodedResult.learned_at_ms, Result.learned_at_ms);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FMMOSkillBookMutationWireValidationTest,
+	"GameProtocol.Skill.BookMutationWireValidation",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FMMOSkillBookMutationWireValidationTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	std::vector<std::uint8_t> Encoded;
+	mmo::skill_wire::SkillBookMutationWireRequest Request;
+	Request.request_id = mmo::RequestId{31};
+	Request.catalog_fingerprint = 32;
+	Request.expected_skill_book_revision = 7;
+	Request.skill_id = mmo::SkillId{11102};
+	Request.operation = mmo::skill_wire::SkillBookMutationOperation::Learn;
+	TestTrue(TEXT("Learn accepts a zero current level"),
+		mmo::skill_wire::EncodeSkillBookMutationRequest(Request, Encoded));
+	Encoded[3] = 1;
+	mmo::skill_wire::SkillBookMutationWireRequest DecodedRequest;
+	TestFalse(TEXT("Mutation request rejects its header reserved byte"),
+		mmo::skill_wire::DecodeSkillBookMutationRequest(Encoded, DecodedRequest));
+	TestTrue(TEXT("Mutation request re-encodes"),
+		mmo::skill_wire::EncodeSkillBookMutationRequest(Request, Encoded));
+	Encoded[34] = 1;
+	TestFalse(TEXT("Mutation request rejects its trailing reserved field"),
+		mmo::skill_wire::DecodeSkillBookMutationRequest(Encoded, DecodedRequest));
+
+	Request.expected_current_level = 1;
+	TestFalse(TEXT("Learn rejects a nonzero current level"),
+		mmo::skill_wire::EncodeSkillBookMutationRequest(Request, Encoded));
+	Request.operation = mmo::skill_wire::SkillBookMutationOperation::Upgrade;
+	TestTrue(TEXT("Upgrade accepts a nonzero current level"),
+		mmo::skill_wire::EncodeSkillBookMutationRequest(Request, Encoded));
+	Request.expected_current_level = 0;
+	TestFalse(TEXT("Upgrade rejects a zero current level"),
+		mmo::skill_wire::EncodeSkillBookMutationRequest(Request, Encoded));
+
+	mmo::skill_wire::SkillBookMutationWireResult Result;
+	Result.code = mmo::skill_wire::SkillBookMutationResultCode::Success;
+	Result.operation = mmo::skill_wire::SkillBookMutationOperation::Upgrade;
+	Result.request_id = mmo::RequestId{31};
+	Result.catalog_fingerprint = 32;
+	Result.authoritative_skill_book_revision = 8;
+	Result.skill_id = mmo::SkillId{11102};
+	Result.result_level = 2;
+	Result.learned_at_ms = 90'000;
+	Result.server_timestamp_ms = 100'000;
+	TestTrue(TEXT("Valid mutation result encodes"),
+		mmo::skill_wire::EncodeSkillBookMutationResult(Result, Encoded));
+	Encoded[4] = 1;
+	mmo::skill_wire::SkillBookMutationWireResult DecodedResult;
+	TestFalse(TEXT("Mutation result rejects its header reserved field"),
+		mmo::skill_wire::DecodeSkillBookMutationResult(Encoded, DecodedResult));
+	TestTrue(TEXT("Mutation result re-encodes"),
+		mmo::skill_wire::EncodeSkillBookMutationResult(Result, Encoded));
+	Encoded[36] = 1;
+	TestFalse(TEXT("Mutation result rejects its level reserved field"),
+		mmo::skill_wire::DecodeSkillBookMutationResult(Encoded, DecodedResult));
+
+	Result.authoritative_skill_book_revision = 0;
+	TestFalse(TEXT("A successful mutation requires an authoritative revision"),
+		mmo::skill_wire::EncodeSkillBookMutationResult(Result, Encoded));
+	Result.authoritative_skill_book_revision = 8;
+	Result.learned_at_ms = 0;
+	TestTrue(TEXT("An upgraded legacy skill may retain a zero learned timestamp"),
+		mmo::skill_wire::EncodeSkillBookMutationResult(Result, Encoded));
+	Result.result_level = 0;
+	Result.learned_at_ms = 90'000;
+	TestFalse(TEXT("A zero result level cannot carry a learned timestamp"),
+		mmo::skill_wire::EncodeSkillBookMutationResult(Result, Encoded));
+
+	TestEqual(TEXT("Maximum-level failure has a stable wire code"),
+		static_cast<uint8>(
+			mmo::skill_wire::SkillBookMutationResultCode::MaximumLevelReached),
+		static_cast<uint8>(13));
+	TestEqual(TEXT("Prerequisite failure has a stable wire code"),
+		static_cast<uint8>(
+			mmo::skill_wire::SkillBookMutationResultCode::PrerequisiteNotMet),
+		static_cast<uint8>(14));
+	TestEqual(TEXT("Cost failure has a stable wire code"),
+		static_cast<uint8>(
+			mmo::skill_wire::SkillBookMutationResultCode::InsufficientCost),
+		static_cast<uint8>(15));
+	TestTrue(TEXT("Success requires an authoritative skill-book resync"),
+		mmo::skill_wire::RequiresAuthoritativeSkillBookResync(
+			mmo::skill_wire::SkillBookMutationResultCode::Success));
+	TestTrue(TEXT("Revision conflicts require an authoritative skill-book resync"),
+		mmo::skill_wire::RequiresAuthoritativeSkillBookResync(
+			mmo::skill_wire::SkillBookMutationResultCode::RevisionConflict));
+	TestTrue(TEXT("Persistence failures require an authoritative skill-book resync"),
+		mmo::skill_wire::RequiresAuthoritativeSkillBookResync(
+			mmo::skill_wire::SkillBookMutationResultCode::PersistenceFailed));
+	TestFalse(TEXT("Confirmed data rejection does not require a skill-book resync"),
+		mmo::skill_wire::RequiresAuthoritativeSkillBookResync(
+			mmo::skill_wire::SkillBookMutationResultCode::DataNotConfirmed));
+	return true;
+}
+
 #endif

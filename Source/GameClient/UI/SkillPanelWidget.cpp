@@ -10,9 +10,13 @@
 #include "Config/ConfigManager.h"
 #include "Engine/GameInstance.h"
 #include "Engine/Texture2D.h"
+#include "GameFramework/PlayerController.h"
 #include "Input/Events.h"
 #include "Input/Reply.h"
 #include "InputCoreTypes.h"
+#include "MMO/Runtime/MMOClientBusinessSubsystem.h"
+#include "MMO/MMOActionBarPreferenceSubsystem.h"
+#include "Network/MMONetworkSubsystem.h"
 #include "Skill/SkillComponent.h"
 #include "UI/DialogSideNavWidget.h"
 #include "UI/SkillCatalogWidget.h"
@@ -61,7 +65,8 @@ FSkillPanelEntryData MakeSkillEntry(
 	int32 Level,
 	bool bUnlocked,
 	bool bPassive = false,
-	int64 NumericSkillId = 0)
+	int64 NumericSkillId = 0,
+	bool bRuntimeExecutable = true)
 {
 	FSkillPanelEntryData Entry;
 	Entry.NumericSkillId = NumericSkillId;
@@ -77,6 +82,8 @@ FSkillPanelEntryData MakeSkillEntry(
 	Entry.Level = Level;
 	Entry.bUnlocked = bUnlocked;
 	Entry.bPassive = bPassive;
+	Entry.bCanBind = bUnlocked && !bPassive && bRuntimeExecutable;
+	Entry.bDimmed = !bRuntimeExecutable;
 	return Entry;
 }
 
@@ -111,6 +118,37 @@ void AddTooltipLine(
 		LineSlot->SetHorizontalAlignment(HAlign_Fill);
 		LineSlot->SetVerticalAlignment(VAlign_Top);
 	}
+}
+
+FString SkillMutationStatusText(
+	const mmo::skill_wire::SkillBookMutationWireResult& Result)
+{
+	if (Result.synthetic_failure)
+	{
+		return TEXT("请求结果未知，正在重新同步技能书；客户端不会自动重发修习或升级请求");
+	}
+	using ECode = mmo::skill_wire::SkillBookMutationResultCode;
+	switch (Result.code)
+	{
+	case ECode::Success: return TEXT("服务器已提交，正在同步技能书");
+	case ECode::InvalidRequest: return TEXT("修习或升级请求格式无效");
+	case ECode::VersionMismatch: return TEXT("客户端与服务器技能协议版本不一致");
+	case ECode::SessionUnavailable: return TEXT("角色会话尚未就绪");
+	case ECode::CatalogMismatch: return TEXT("客户端技能数据版本与服务器不一致");
+	case ECode::CatalogUnavailable: return TEXT("服务器技能目录暂不可用");
+	case ECode::ServerBusy: return TEXT("服务器正忙，请稍后手动重试");
+	case ECode::RevisionConflict: return TEXT("技能书版本已变化，正在重新同步");
+	case ECode::UnknownSkill: return TEXT("服务器不认识该技能");
+	case ECode::AlreadyLearned: return TEXT("该技能已经修习，正在同步最新等级");
+	case ECode::NotLearned: return TEXT("该技能尚未修习，无法升级");
+	case ECode::LevelMismatch: return TEXT("技能等级已变化，正在重新同步");
+	case ECode::DataNotConfirmed: return TEXT("该技能的修习或升级数据尚未确认，服务器未执行");
+	case ECode::MaximumLevelReached: return TEXT("该技能已达到最高等级");
+	case ECode::PrerequisiteNotMet: return TEXT("尚未满足修习或升级条件");
+	case ECode::InsufficientCost: return TEXT("修习或升级所需资源不足");
+	case ECode::PersistenceFailed: return TEXT("服务器保存失败，正在核对权威技能书");
+	}
+	return TEXT("服务器返回了未知的技能书结果");
 }
 }
 
@@ -153,12 +191,46 @@ void USkillPanelWidget::NativeConstruct()
 
 	SetIsFocusable(true);
 	InitializeChildWidgets();
-	if (USkillComponent* Skills = GetOwningSkillComponent())
+	if (APlayerController* PlayerController = GetOwningPlayer())
 	{
-		Skills->OnAuthoritativeSkillStateChanged.RemoveDynamic(
-			this, &USkillPanelWidget::OnAuthoritativeSkillStateChanged);
-		Skills->OnAuthoritativeSkillStateChanged.AddDynamic(
-			this, &USkillPanelWidget::OnAuthoritativeSkillStateChanged);
+		PlayerController->OnPossessedPawnChanged.RemoveDynamic(
+			this, &USkillPanelWidget::OnOwningPawnChanged);
+		PlayerController->OnPossessedPawnChanged.AddDynamic(
+			this, &USkillPanelWidget::OnOwningPawnChanged);
+	}
+	RefreshOwningSkillComponentBinding();
+	if (UGameInstance* GameInstance = GetGameInstance())
+	{
+		if (UMMOClientBusinessSubsystem* Runtime =
+			GameInstance->GetSubsystem<UMMOClientBusinessSubsystem>())
+		{
+			Runtime->OnRuntimeReset.RemoveDynamic(
+				this, &USkillPanelWidget::OnMMORuntimeReset);
+			Runtime->OnRuntimeReset.AddDynamic(
+				this, &USkillPanelWidget::OnMMORuntimeReset);
+		}
+		if (UMMONetworkSubsystem* Network =
+			GameInstance->GetSubsystem<UMMONetworkSubsystem>())
+		{
+			if (SkillBookMutationResultHandle.IsValid())
+			{
+				Network->OnSkillBookMutationResultReceived.Remove(
+					SkillBookMutationResultHandle);
+				SkillBookMutationResultHandle.Reset();
+			}
+			if (SkillBookSnapshotAppliedHandle.IsValid())
+			{
+				Network->OnSkillBookSnapshotApplied.Remove(
+					SkillBookSnapshotAppliedHandle);
+				SkillBookSnapshotAppliedHandle.Reset();
+			}
+			SkillBookMutationResultHandle =
+				Network->OnSkillBookMutationResultReceived.AddUObject(
+					this, &USkillPanelWidget::HandleSkillBookMutationResult);
+			SkillBookSnapshotAppliedHandle =
+				Network->OnSkillBookSnapshotApplied.AddUObject(
+					this, &USkillPanelWidget::HandleSkillBookSnapshotApplied);
+		}
 	}
 	BuildCategoryData();
 	if (Categories.IsEmpty())
@@ -176,12 +248,56 @@ void USkillPanelWidget::NativeDestruct()
 		WindowChrome->OnCloseRequested.RemoveDynamic(
 			this, &USkillPanelWidget::OnCloseClicked);
 	}
+	if (APlayerController* PlayerController = GetOwningPlayer())
+	{
+		PlayerController->OnPossessedPawnChanged.RemoveDynamic(
+			this, &USkillPanelWidget::OnOwningPawnChanged);
+	}
 
-	if (USkillComponent* Skills = GetOwningSkillComponent())
+	if (USkillComponent* Skills = BoundSkillComponent.Get())
 	{
 		Skills->OnAuthoritativeSkillStateChanged.RemoveDynamic(
 			this, &USkillPanelWidget::OnAuthoritativeSkillStateChanged);
 	}
+	BoundSkillComponent.Reset();
+	if (UGameInstance* GameInstance = GetGameInstance())
+	{
+		if (UMMOClientBusinessSubsystem* Runtime =
+			GameInstance->GetSubsystem<UMMOClientBusinessSubsystem>())
+		{
+			Runtime->OnRuntimeReset.RemoveDynamic(
+				this, &USkillPanelWidget::OnMMORuntimeReset);
+		}
+	}
+	if (SkillBookMutationResultHandle.IsValid())
+	{
+		if (UGameInstance* GameInstance = GetGameInstance())
+		{
+			if (UMMONetworkSubsystem* Network =
+				GameInstance->GetSubsystem<UMMONetworkSubsystem>())
+			{
+				Network->OnSkillBookMutationResultReceived.Remove(
+					SkillBookMutationResultHandle);
+			}
+		}
+		SkillBookMutationResultHandle.Reset();
+	}
+	if (SkillBookSnapshotAppliedHandle.IsValid())
+	{
+		if (UGameInstance* GameInstance = GetGameInstance())
+		{
+			if (UMMONetworkSubsystem* Network =
+				GameInstance->GetSubsystem<UMMONetworkSubsystem>())
+			{
+				Network->OnSkillBookSnapshotApplied.Remove(
+					SkillBookSnapshotAppliedHandle);
+			}
+		}
+		SkillBookSnapshotAppliedHandle.Reset();
+	}
+	ClearSkillMutationAwaitState();
+	LastSkillMutationNumericId = 0;
+	LastSkillMutationStatus.Reset();
 	Super::NativeDestruct();
 }
 
@@ -209,16 +325,109 @@ void USkillPanelWidget::OpenCategory(int32 CategoryIndex)
 	RefreshSkillList();
 }
 
+int64 USkillPanelWidget::RequestSelectedSkillLearningOrUpgrade()
+{
+	if (AwaitedSkillMutationRequestId != 0 || bAwaitingSkillMutationSnapshot)
+	{
+		LastSkillMutationStatus =
+			TEXT("上一项修习或升级请求仍在核对权威技能书，请勿重复提交");
+		BuildCategoryData();
+		RefreshCategoryButtons();
+		RefreshSkillList();
+		return 0;
+	}
+	if (!Categories.IsValidIndex(ActiveCategoryIndex)
+		|| !Categories[ActiveCategoryIndex].Skills.IsValidIndex(SelectedSkillIndex))
+	{
+		LastSkillMutationStatus = TEXT("当前没有可操作的技能");
+		return 0;
+	}
+	const FSkillPanelEntryData& Entry =
+		Categories[ActiveCategoryIndex].Skills[SelectedSkillIndex];
+	LastSkillMutationNumericId = Entry.NumericSkillId;
+	ClearSkillMutationAwaitState();
+
+	UGameInstance* GameInstance = GetGameInstance();
+	const UConfigManager* Config = GameInstance
+		? GameInstance->GetSubsystem<UConfigManager>() : nullptr;
+	const FYijianSkillDefinition* Definition = Config
+		? Config->GetYijianSkillConfigByNumericId(Entry.NumericSkillId) : nullptr;
+	if (!Definition || Definition->LearningRulesEvidence != TEXT("Confirmed"))
+	{
+		LastSkillMutationStatus = TEXT("修习与升级规则尚未确认，客户端未发送请求");
+		BuildCategoryData();
+		RefreshCategoryButtons();
+		RefreshSkillList();
+		return 0;
+	}
+
+	USkillComponent* Skills = GetOwningSkillComponent();
+	UMMONetworkSubsystem* Network = GameInstance
+		? GameInstance->GetSubsystem<UMMONetworkSubsystem>() : nullptr;
+	if (!Skills || !Skills->IsAuthoritativeSkillBookActive() || !Network)
+	{
+		LastSkillMutationStatus = TEXT("权威技能书或网络会话尚未就绪");
+		BuildCategoryData();
+		RefreshCategoryButtons();
+		RefreshSkillList();
+		return 0;
+	}
+
+	FMMOClientLearnedSkill Learned;
+	const bool bLearned = Skills->FindLearnedSkill(Entry.NumericSkillId, Learned);
+	if (bLearned && Definition->MaximumLevel > 0
+		&& Learned.Level >= Definition->MaximumLevel)
+	{
+		LastSkillMutationStatus = TEXT("该技能已达到当前配置的最高等级");
+		BuildCategoryData();
+		RefreshCategoryButtons();
+		RefreshSkillList();
+		return 0;
+	}
+
+	const int64 RequestId = bLearned
+		? Network->RequestUpgradeSkill(Entry.NumericSkillId)
+		: Network->RequestLearnSkill(Entry.NumericSkillId);
+	if (RequestId == 0)
+	{
+		LastSkillMutationStatus = Network->GetLastError().IsEmpty()
+			? TEXT("修习或升级请求未发送")
+			: FString::Printf(TEXT("请求未发送：%s"), *Network->GetLastError());
+	}
+	else
+	{
+		LastSkillMutationStatus = TEXT("请求已发送，等待服务器确认");
+		AwaitedSkillMutationRequestId = static_cast<uint64>(RequestId);
+		AwaitedSkillMutationLevel = bLearned ? Learned.Level + 1 : 1;
+		const UMMOClientBusinessSubsystem* Runtime = GameInstance
+			? GameInstance->GetSubsystem<UMMOClientBusinessSubsystem>() : nullptr;
+		const FMMOClientSessionContext Session = Runtime
+			? Runtime->GetSessionContext() : FMMOClientSessionContext{};
+		AwaitedSkillMutationSessionEpoch = Session.SessionEpoch;
+		AwaitedSkillMutationCharacterId = Session.CharacterId;
+	}
+	BuildCategoryData();
+	RefreshCategoryButtons();
+	RefreshSkillList();
+	return RequestId;
+}
+
 void USkillPanelWidget::BuildCategoryData()
 {
+	RefreshOwningSkillComponentBinding();
 	Categories.Reset();
 	const UWorld* World = GetWorld();
 	const UGameInstance* GameInstance = World ? World->GetGameInstance() : nullptr;
 	const UConfigManager* ConfigManager = GameInstance
 		? GameInstance->GetSubsystem<UConfigManager>() : nullptr;
+	const UMMOClientBusinessSubsystem* Runtime = GameInstance
+		? GameInstance->GetSubsystem<UMMOClientBusinessSubsystem>() : nullptr;
+	const bool bOnline = Runtime
+		&& Runtime->GetSessionContext().Mode == EMMOClientRuntimeMode::Online;
 	const USkillComponent* SkillComponent = GetOwningSkillComponent();
-	const bool bHasAuthoritativeSkillBook = SkillComponent
+	const bool bHasAuthoritativeSkillBook = bOnline && SkillComponent
 		&& SkillComponent->IsAuthoritativeSkillBookActive();
+	const bool bSkillBookPending = bOnline && !bHasAuthoritativeSkillBook;
 	if (ConfigManager && !ConfigManager->GetYijianSkillCatalog().IsEmpty())
 	{
 		const TArray<FString> SchoolIds = {
@@ -230,15 +439,23 @@ void USkillPanelWidget::BuildCategoryData()
 			if (Skills.IsEmpty()) continue;
 			FSkillPanelCategoryData Category;
 			Category.CategoryName = Skills[0].SchoolName;
-			Category.IconSkillId = Skills.Last().SkillId;
+			const FYijianSkillDefinition* PassiveSkill = Skills.FindByPredicate(
+				[](const FYijianSkillDefinition& Skill)
+				{
+					return Skill.IsPassive();
+				});
+			Category.IconSkillId = PassiveSkill
+				? PassiveSkill->SkillId : Skills[0].SkillId;
 			for (const FYijianSkillDefinition& Skill : Skills)
 			{
 				FMMOClientLearnedSkill LearnedSkill;
-				const bool bLearned = !bHasAuthoritativeSkillBook
-					|| SkillComponent->FindLearnedSkill(Skill.NumericSkillId, LearnedSkill);
+				const bool bLearned = !bOnline
+					|| (bHasAuthoritativeSkillBook
+						&& SkillComponent->FindLearnedSkill(
+							Skill.NumericSkillId, LearnedSkill));
 				const FYijianSkillLevelConfig* ReferenceLevel =
 					Skill.GetReferenceLevelDefinition();
-				const int32 DisplayLevel = bHasAuthoritativeSkillBook
+				const int32 DisplayLevel = bOnline
 					? (bLearned ? LearnedSkill.Level : 0)
 					: (ReferenceLevel ? ReferenceLevel->Level : 0);
 				const FYijianSkillLevelConfig* Level = bHasAuthoritativeSkillBook && bLearned
@@ -256,9 +473,12 @@ void USkillPanelWidget::BuildCategoryData()
 					const FString CastText = Level->CastTimeMs == 0
 						? TEXT("瞬间施放")
 						: FString::Printf(TEXT("%.1f 秒"), Level->CastTimeMs / 1000.0f);
+					const FString EnergyCostText =
+						Level->SkillEnergyCostEvidence == TEXT("Unknown")
+							? TEXT("--") : FString::FromInt(Level->SkillEnergyCost);
 					Stats = FString::Printf(
-						TEXT("技力：%d        射程：%.0f\n聚气：%s    回气：%.2f 秒\n调息：%.2f 秒    威力：%.0f%%"),
-						Level->SkillEnergyCost, Level->RangeUnits, *CastText,
+						TEXT("技力：%s        射程：%.0f\n聚气：%s    回气：%.2f 秒\n调息：%.2f 秒    威力：%.0f%%"),
+						*EnergyCostText, Level->RangeUnits, *CastText,
 						Level->CooldownMs / 1000.0f, Level->GlobalCooldownMs / 1000.0f,
 						Level->PowerPercent);
 					for (const FYijianSkillEffectConfig& Effect : Level->Effects)
@@ -270,24 +490,55 @@ void USkillPanelWidget::BuildCategoryData()
 						}
 					}
 				}
-				const FString Requirement = Skill.RequiredWeaponTag.IsEmpty()
-					? FString()
-					: FString::Printf(TEXT("需要装备[%s]才能施展。"),
-						Skill.RequiredWeaponTag == TEXT("weapon.sword_box") ? TEXT("剑匣") : TEXT("剑"));
-				FString RankText = bHasAuthoritativeSkillBook
-					? (bLearned
+				FString Requirement =
+					Skill.RequiredWeaponEvidence == TEXT("Unknown")
+						? TEXT("装备要求待确认")
+						: (Skill.RequiredWeaponTag.IsEmpty()
+							? FString()
+							: FString::Printf(TEXT("需要装备[%s]才能施展。"),
+								Skill.RequiredWeaponTag == TEXT("weapon.sword_box")
+									? TEXT("剑匣") : TEXT("剑")));
+				if (Skill.LearningRulesEvidence == TEXT("Unknown"))
+				{
+					if (!Requirement.IsEmpty()) Requirement += TEXT("\n");
+					Requirement += TEXT("修习与升级规则待确认");
+				}
+				if (Skill.NumericSkillId == LastSkillMutationNumericId
+					&& !LastSkillMutationStatus.IsEmpty())
+				{
+					if (!Requirement.IsEmpty()) Requirement += TEXT("\n");
+					Requirement += FString::Printf(
+						TEXT("服务器：%s"), *LastSkillMutationStatus);
+				}
+				FString RankText;
+				if (bSkillBookPending)
+				{
+					RankText = TEXT("技能书同步中");
+				}
+				else if (bHasAuthoritativeSkillBook)
+				{
+					RankText = bLearned
 						? FString::Printf(TEXT("已领悟 · 等级 %d"), LearnedSkill.Level)
-						: TEXT("尚未领悟"))
-					: FString::Printf(TEXT("开发预览 · 等级 %d"), DisplayLevel);
-				if (!Skill.ReferenceLevelConfirmed)
+						: TEXT("尚未领悟");
+				}
+				else
+				{
+					RankText = FString::Printf(TEXT("开发预览 · 等级 %d"), DisplayLevel);
+				}
+				if (!bSkillBookPending && !Skill.ReferenceLevelConfirmed)
 				{
 					RankText += TEXT("（截图资料等级待确认）");
 				}
+				const FString RuntimeSummary = Skill.IsRuntimeFullyExecutable()
+					? TEXT("已验证可运行")
+					: (Skill.IsLifecycleSample()
+						? TEXT("生命周期样板 · 数据待确认")
+						: TEXT("数据待确认"));
 				Category.Skills.Add(MakeSkillEntry(
 					Skill.SkillId,
 					Skill.DisplayName,
 					RankText,
-					Skill.ImplementationState,
+					RuntimeSummary,
 					Stats,
 					Skill.Description,
 					Details,
@@ -295,7 +546,8 @@ void USkillPanelWidget::BuildCategoryData()
 					DisplayLevel,
 					bLearned,
 					Skill.IsPassive(),
-					Skill.NumericSkillId));
+					Skill.NumericSkillId,
+					Skill.IsRuntimeFullyExecutable()));
 			}
 			Categories.Add(MoveTemp(Category));
 		}
@@ -304,6 +556,10 @@ void USkillPanelWidget::BuildCategoryData()
 			return;
 		}
 		Categories.Reset();
+	}
+	if (bOnline)
+	{
+		return;
 	}
 
 	FSkillPanelCategoryData SwordDance;
@@ -595,14 +851,22 @@ void USkillPanelWidget::RefreshSkillList()
 		SelectedSkillIndex, 0, FMath::Max(0, Category.Skills.Num() - 1));
 	const FString SelectedSkillId = Category.Skills.IsValidIndex(SelectedSkillIndex)
 		? Category.Skills[SelectedSkillIndex].SkillId : FString();
-	const int32 RegularSkillCount = FMath::Max(0, Category.Skills.Num() - 1);
+	const FSkillPanelEntryData* PassiveSkill = Category.Skills.FindByPredicate(
+		[](const FSkillPanelEntryData& Skill)
+		{
+			return Skill.bPassive;
+		});
 	TArray<FSkillPanelEntryData> RegularSkills;
 	TArray<UTexture2D*> RegularIcons;
-	RegularSkills.Reserve(RegularSkillCount);
-	RegularIcons.Reserve(RegularSkillCount);
-	for (int32 Index = 0; Index < RegularSkillCount; ++Index)
+	RegularSkills.Reserve(Category.Skills.Num());
+	RegularIcons.Reserve(Category.Skills.Num());
+	for (const FSkillPanelEntryData& Skill : Category.Skills)
 	{
-		FSkillPanelEntryData DisplayEntry = Category.Skills[Index];
+		if (Skill.bPassive)
+		{
+			continue;
+		}
+		FSkillPanelEntryData DisplayEntry = Skill;
 		DisplayEntry.DisplayName = GetConfiguredSkillName(DisplayEntry);
 		RegularSkills.Add(DisplayEntry);
 		RegularIcons.Add(LoadSkillIcon(DisplayEntry.SkillId));
@@ -626,13 +890,13 @@ void USkillPanelWidget::RefreshSkillList()
 
 	if (SpecialSkillEntry)
 	{
-		if (Category.Skills.IsEmpty())
+		if (!PassiveSkill)
 		{
 			SpecialSkillEntry->SetVisibility(ESlateVisibility::Collapsed);
 		}
 		else
 		{
-			FSkillPanelEntryData SpecialEntry = Category.Skills.Last();
+			FSkillPanelEntryData SpecialEntry = *PassiveSkill;
 			SpecialEntry.DisplayName = GetConfiguredSkillName(SpecialEntry);
 			SpecialSkillEntry->SetVisibility(ESlateVisibility::Visible);
 			SpecialSkillEntry->SetEntryData(
@@ -815,6 +1079,30 @@ USkillComponent* USkillPanelWidget::GetOwningSkillComponent() const
 	return Player ? Player->GetSkillComponent() : nullptr;
 }
 
+void USkillPanelWidget::RefreshOwningSkillComponentBinding()
+{
+	USkillComponent* Current = GetOwningSkillComponent();
+	USkillComponent* Bound = BoundSkillComponent.Get();
+	if (Bound == Current)
+	{
+		return;
+	}
+	if (Bound)
+	{
+		Bound->OnAuthoritativeSkillStateChanged.RemoveDynamic(
+			this, &USkillPanelWidget::OnAuthoritativeSkillStateChanged);
+	}
+	BoundSkillComponent.Reset();
+	if (Current)
+	{
+		Current->OnAuthoritativeSkillStateChanged.RemoveDynamic(
+			this, &USkillPanelWidget::OnAuthoritativeSkillStateChanged);
+		Current->OnAuthoritativeSkillStateChanged.AddDynamic(
+			this, &USkillPanelWidget::OnAuthoritativeSkillStateChanged);
+		BoundSkillComponent = Current;
+	}
+}
+
 TSubclassOf<USkillSchoolTabWidget> USkillPanelWidget::ResolveSchoolTabClass() const
 {
 	static const FSoftClassPath ClassPath(
@@ -837,7 +1125,8 @@ void USkillPanelWidget::BindSkillToActionBar(const int64 NumericSkillId)
 	}
 
 	int32 FirstEmptySlot = INDEX_NONE;
-	for (int32 SlotIndex = 0; SlotIndex < 10; ++SlotIndex)
+	for (int32 SlotIndex = 0;
+		SlotIndex < USkillComponent::ActionBarSlotCount; ++SlotIndex)
 	{
 		FMMOClientActionBarSlot ActionBarSlot;
 		if (!Skills->GetActionBarSlot(SlotIndex, ActionBarSlot) || ActionBarSlot.SkillId <= 0)
@@ -855,12 +1144,182 @@ void USkillPanelWidget::BindSkillToActionBar(const int64 NumericSkillId)
 	}
 
 	const int32 TargetSlot = FirstEmptySlot != INDEX_NONE
-		? FirstEmptySlot : FMath::Clamp(NextReplacementSlot, 0, 9);
-	if (Skills->BindSkillToActionBar(TargetSlot, NumericSkillId)
-		&& FirstEmptySlot == INDEX_NONE)
+		? FirstEmptySlot : FMath::Clamp(NextReplacementSlot, 0,
+			USkillComponent::ActionBarSlotCount - 1);
+	if (!Skills->BindSkillToActionBar(TargetSlot, NumericSkillId))
 	{
-		NextReplacementSlot = (TargetSlot + 1) % 10;
+		return;
 	}
+	if (FirstEmptySlot == INDEX_NONE)
+	{
+		NextReplacementSlot = (TargetSlot + 1)
+			% USkillComponent::ActionBarSlotCount;
+	}
+
+	UGameInstance* GameInstance = GetGameInstance();
+	const UMMOClientBusinessSubsystem* Runtime = GameInstance
+		? GameInstance->GetSubsystem<UMMOClientBusinessSubsystem>() : nullptr;
+	const UConfigManager* Config = GameInstance
+		? GameInstance->GetSubsystem<UConfigManager>() : nullptr;
+	const UMMOActionBarPreferenceSubsystem* Preferences = GameInstance
+		? GameInstance->GetSubsystem<UMMOActionBarPreferenceSubsystem>() : nullptr;
+	const FMMOClientSessionContext Session = Runtime
+		? Runtime->GetSessionContext() : FMMOClientSessionContext{};
+	FMMOActionBarPreferenceKey PreferenceKey;
+	PreferenceKey.ServerId = Session.ServerId;
+	PreferenceKey.AccountId = Session.AccountId;
+	PreferenceKey.CharacterId = Session.CharacterId;
+	if (Preferences && Config && PreferenceKey.IsValid()
+		&& !Preferences->SaveBindings(
+			PreferenceKey,
+			Config->GetYijianSkillCatalogFingerprint(),
+			Skills->GetActionBarBindings()))
+	{
+		UE_LOG(LogTemp, Warning,
+			TEXT("[MMO] Failed to persist action-bar bindings for character %lld."),
+			PreferenceKey.CharacterId);
+	}
+}
+
+void USkillPanelWidget::HandleSkillBookMutationResult(
+	const mmo::skill_wire::SkillBookMutationWireResult& Result)
+{
+	const UMMOClientBusinessSubsystem* Runtime = GetGameInstance()
+		? GetGameInstance()->GetSubsystem<UMMOClientBusinessSubsystem>() : nullptr;
+	const FMMOClientSessionContext Session = Runtime
+		? Runtime->GetSessionContext() : FMMOClientSessionContext{};
+	if (AwaitedSkillMutationRequestId == 0
+		|| Result.request_id.value != AwaitedSkillMutationRequestId
+		|| Result.skill_id.value != LastSkillMutationNumericId
+		|| AwaitedSkillMutationSessionEpoch <= 0
+		|| AwaitedSkillMutationCharacterId <= 0
+		|| Session.SessionEpoch != AwaitedSkillMutationSessionEpoch
+		|| Session.CharacterId != AwaitedSkillMutationCharacterId)
+	{
+		return;
+	}
+	LastSkillMutationNumericId = Result.skill_id.value;
+	LastSkillMutationStatus = SkillMutationStatusText(Result);
+	bAwaitingSkillMutationSnapshot = Result.synthetic_failure
+		|| mmo::skill_wire::RequiresAuthoritativeSkillBookResync(Result.code);
+	AwaitedSkillBookRequestIdFloor = bAwaitingSkillMutationSnapshot
+		? Result.request_id.value : 0;
+	AwaitedSkillBookRevision = bAwaitingSkillMutationSnapshot
+		&& Result.authoritative_skill_book_revision <= MAX_int64
+		? static_cast<int64>(Result.authoritative_skill_book_revision) : 0;
+	if (Result.succeeded())
+	{
+		AwaitedSkillMutationLevel = Result.result_level;
+	}
+	if (!bAwaitingSkillMutationSnapshot)
+	{
+		ClearSkillMutationAwaitState();
+	}
+	BuildCategoryData();
+	if (!Categories.IsEmpty())
+	{
+		ActiveCategoryIndex = FMath::Clamp(
+			ActiveCategoryIndex, 0, Categories.Num() - 1);
+		RefreshCategoryButtons();
+		RefreshSkillList();
+	}
+}
+
+void USkillPanelWidget::HandleSkillBookSnapshotApplied(
+	const mmo::skill_wire::SkillBookWireResult& Result)
+{
+	const UMMOClientBusinessSubsystem* Runtime = GetGameInstance()
+		? GetGameInstance()->GetSubsystem<UMMOClientBusinessSubsystem>() : nullptr;
+	const FMMOClientSessionContext Session = Runtime
+		? Runtime->GetSessionContext() : FMMOClientSessionContext{};
+	if (!bAwaitingSkillMutationSnapshot || LastSkillMutationNumericId <= 0
+		|| Session.SessionEpoch != AwaitedSkillMutationSessionEpoch
+		|| Session.CharacterId != AwaitedSkillMutationCharacterId
+		|| !Result.succeeded()
+		|| Result.request_id.value <= AwaitedSkillBookRequestIdFloor
+		|| (AwaitedSkillBookRevision > 0
+			&& Result.skill_book_revision
+				< static_cast<uint64>(AwaitedSkillBookRevision)))
+	{
+		return;
+	}
+	const mmo::LearnedSkillState* Learned = nullptr;
+	for (const mmo::LearnedSkillState& Candidate : Result.learned_skills)
+	{
+		if (Candidate.skill_id.value
+			== static_cast<uint64>(LastSkillMutationNumericId))
+		{
+			Learned = &Candidate;
+			break;
+		}
+	}
+	if (AwaitedSkillMutationLevel > 0 && Learned
+		&& Learned->level >= AwaitedSkillMutationLevel)
+	{
+		LastSkillMutationStatus = FString::Printf(
+			TEXT("权威技能书已确认等级 %d"),
+			static_cast<int32>(Learned->level));
+	}
+	else
+	{
+		LastSkillMutationStatus =
+			TEXT("技能书同步完成，但未确认该次变更；请核对后手动重试");
+	}
+	ClearSkillMutationAwaitState();
+	BuildCategoryData();
+	if (!Categories.IsEmpty())
+	{
+		ActiveCategoryIndex = FMath::Clamp(
+			ActiveCategoryIndex, 0, Categories.Num() - 1);
+		RefreshCategoryButtons();
+		RefreshSkillList();
+	}
+}
+
+void USkillPanelWidget::ClearSkillMutationAwaitState()
+{
+	bAwaitingSkillMutationSnapshot = false;
+	AwaitedSkillMutationLevel = 0;
+	AwaitedSkillMutationRequestId = 0;
+	AwaitedSkillBookRequestIdFloor = 0;
+	AwaitedSkillBookRevision = 0;
+	AwaitedSkillMutationSessionEpoch = 0;
+	AwaitedSkillMutationCharacterId = 0;
+}
+
+void USkillPanelWidget::OnMMORuntimeReset(
+	const EMMOClientResetReason Reason,
+	const int64 NewSessionEpoch)
+{
+	(void)Reason;
+	(void)NewSessionEpoch;
+	const bool bHadPendingMutation = AwaitedSkillMutationRequestId != 0
+		|| AwaitedSkillMutationSessionEpoch > 0
+		|| bAwaitingSkillMutationSnapshot;
+	ClearSkillMutationAwaitState();
+	LastSkillMutationNumericId = 0;
+	if (bHadPendingMutation)
+	{
+		UE_LOG(LogTemp, Verbose,
+			TEXT("[MMO] Session reset cancelled a pending skill-book mutation wait."));
+	}
+	LastSkillMutationStatus.Reset();
+	BuildCategoryData();
+	if (!Categories.IsEmpty())
+	{
+		ActiveCategoryIndex = FMath::Clamp(
+			ActiveCategoryIndex, 0, Categories.Num() - 1);
+		RefreshCategoryButtons();
+		RefreshSkillList();
+	}
+}
+
+void USkillPanelWidget::OnOwningPawnChanged(APawn* OldPawn, APawn* NewPawn)
+{
+	(void)OldPawn;
+	(void)NewPawn;
+	RefreshOwningSkillComponentBinding();
+	OnAuthoritativeSkillStateChanged();
 }
 
 void USkillPanelWidget::OnAuthoritativeSkillStateChanged()

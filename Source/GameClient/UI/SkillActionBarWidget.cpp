@@ -12,9 +12,12 @@
 #include "GameFramework/PlayerController.h"
 #include "InputCoreTypes.h"
 #include "Misc/ConfigCacheIni.h"
+#include "MMO/Runtime/MMOClientBusinessSubsystem.h"
 #include "Network/MMONetworkSubsystem.h"
 #include "Skill/SkillComponent.h"
 #include "UI/SkillActionBarExperienceWidget.h"
+#include "UI/SkillActionBarCenterControlWidget.h"
+#include "UI/SkillActionBarRuntimePresentation.h"
 #include "UI/SkillActionBarSlotWidget.h"
 
 namespace
@@ -52,7 +55,7 @@ namespace
 				return BarIndex;
 			}
 		}
-		return 0;
+		return INDEX_NONE;
 	}
 
 	int32 ResolveActionBarSlotIndexOffset(const USkillActionBarWidget* Widget)
@@ -193,10 +196,23 @@ void USkillActionBarWidget::NativeConstruct()
 	{
 		UE_LOG(LogTemp, Error,
 			TEXT("[RPG] Skill action bar requires ten typed RuntimeSlot widgets"));
+		return;
 	}
-	SetVisibility(FloatingBarIndex == INDEX_NONE
-		? ESlateVisibility::SelfHitTestInvisible
-		: ESlateVisibility::Visible);
+	if (FloatingBarIndex == INDEX_NONE)
+	{
+		SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+		CenterControl = Cast<USkillActionBarCenterControlWidget>(
+			GetWidgetFromName(TEXT("CenterControl")));
+		if (CenterControl)
+		{
+			CenterControl->OnExpandedChanged.RemoveAll(this);
+			CenterControl->OnExpandedChanged.AddUObject(
+				this,
+				&USkillActionBarWidget::HandleFloatingSkillBarsExpansionChanged);
+		}
+		HandleFloatingSkillBarsExpansionChanged(
+			CenterControl && CenterControl->IsExpanded());
+	}
 	if (FloatingBarIndex != INDEX_NONE)
 	{
 		const int32 FirstSlotIndex = FloatingBarIndex * FloatingSkillBarSlotCount;
@@ -207,6 +223,37 @@ void USkillActionBarWidget::NativeConstruct()
 	}
 	RefreshBindings();
 	RefreshExperience();
+}
+
+void USkillActionBarWidget::NativeDestruct()
+{
+	if (CenterControl)
+	{
+		CenterControl->OnExpandedChanged.RemoveAll(this);
+	}
+	CenterControl = nullptr;
+	FloatingSkillBarDragStates.Remove(this);
+	Super::NativeDestruct();
+}
+
+void USkillActionBarWidget::HandleFloatingSkillBarsExpansionChanged(
+	const bool bExpanded)
+{
+	if (ResolveFloatingSkillBarIndex(this) != INDEX_NONE)
+	{
+		return;
+	}
+	for (int32 BarIndex = 0; BarIndex < FloatingSkillBarCount; ++BarIndex)
+	{
+		const FName BarName(*FString::Printf(
+			TEXT("FloatingSkillBar%02d"), BarIndex + 1));
+		if (UWidget* FloatingBar = GetWidgetFromName(BarName))
+		{
+			FloatingBar->SetVisibility(bExpanded
+				? ESlateVisibility::Visible
+				: ESlateVisibility::Collapsed);
+		}
+	}
 }
 
 void USkillActionBarWidget::NativeTick(
@@ -226,7 +273,19 @@ bool USkillActionBarWidget::ResolveRuntimeSlots()
 {
 	TArray<TObjectPtr<USkillActionBarSlotWidget>> ResolvedSlots;
 	ResolvedSlots.Reserve(SlotCount);
-	const bool bFloatingSkillBar = ResolveFloatingSkillBarIndex(this) != INDEX_NONE;
+	const int32 FloatingBarIndex = ResolveFloatingSkillBarIndex(this);
+	const bool bHasDragHandle = GetWidgetFromName(TEXT("DragHandle")) != nullptr;
+	if (bHasDragHandle && FloatingBarIndex == INDEX_NONE)
+	{
+		UE_LOG(LogTemp, Error,
+			TEXT("[RPG] Floating skill bar name does not identify bar 01-03: %s"),
+			*GetName());
+		RuntimeSlots.Reset();
+		BoundPlayer.Reset();
+		return false;
+	}
+	const int32 SlotIndexOffset = ResolveActionBarSlotIndexOffset(this);
+	const bool bFloatingSkillBar = FloatingBarIndex != INDEX_NONE;
 	for (int32 SlotIndex = 0; SlotIndex < SlotCount; ++SlotIndex)
 	{
 		const FName SlotName(*FString::Printf(TEXT("RuntimeSlot%02d"), SlotIndex + 1));
@@ -243,7 +302,9 @@ bool USkillActionBarWidget::ResolveRuntimeSlots()
 			return false;
 		}
 
-		SlotWidget->InitializeRuntimeSlot(bFloatingSkillBar ? 0 : SlotIndex + 1);
+		SlotWidget->InitializeRuntimeSlot(
+			SlotIndexOffset + SlotIndex,
+			bFloatingSkillBar ? 0 : SlotIndex + 1);
 		SlotWidget->ClearBinding();
 		ResolvedSlots.Add(SlotWidget);
 	}
@@ -267,7 +328,13 @@ void USkillActionBarWidget::RefreshBindings()
 	const UGameInstance* GameInstance = Player->GetGameInstance();
 	const UConfigManager* ConfigManager = GameInstance
 		? GameInstance->GetSubsystem<UConfigManager>() : nullptr;
+	const UMMOClientBusinessSubsystem* Runtime = GameInstance
+		? GameInstance->GetSubsystem<UMMOClientBusinessSubsystem>() : nullptr;
+	const bool bOnline = Runtime
+		&& Runtime->GetSessionContext().Mode == EMMOClientRuntimeMode::Online;
 	USkillComponent* Skills = Player->GetSkillComponent();
+	const bool bHasAuthoritativeSkillBook = Skills
+		&& Skills->IsAuthoritativeSkillBookActive();
 	TArray<FString> DesiredSkillIds;
 	DesiredSkillIds.SetNum(SlotCount);
 	TArray<int64> DesiredNumericSkillIds;
@@ -278,28 +345,43 @@ void USkillActionBarWidget::RefreshBindings()
 	{
 		const int32 GlobalSlotIndex = SlotIndexOffset + SlotIndex;
 		FMMOClientActionBarSlot BoundSlot;
-		if (Skills && Skills->GetActionBarSlot(GlobalSlotIndex, BoundSlot)
+		if (Skills && (!bOnline || bHasAuthoritativeSkillBook)
+			&& Skills->GetActionBarSlot(GlobalSlotIndex, BoundSlot)
 			&& BoundSlot.SkillId > 0 && ConfigManager)
 		{
 			if (const FYijianSkillDefinition* Skill =
 				ConfigManager->GetYijianSkillConfigByNumericId(BoundSlot.SkillId))
 			{
-				DesiredSkillIds[SlotIndex] = Skill->SkillId;
-				DesiredNumericSkillIds[SlotIndex] = Skill->NumericSkillId;
+				FMMOClientLearnedSkill LearnedSkill;
+				const bool bCanDisplay = !Skill->IsPassive()
+					&& (!bOnline || Skills->FindLearnedSkill(
+						Skill->NumericSkillId, LearnedSkill));
+				if (bCanDisplay)
+				{
+					DesiredSkillIds[SlotIndex] = Skill->SkillId;
+					DesiredNumericSkillIds[SlotIndex] = Skill->NumericSkillId;
+				}
 			}
 		}
 
-		if (DesiredSkillIds[SlotIndex].IsEmpty()
+		if (!bOnline && DesiredSkillIds[SlotIndex].IsEmpty()
 			&& KnownSkills.IsValidIndex(GlobalSlotIndex))
 		{
-			DesiredSkillIds[SlotIndex] = KnownSkills[GlobalSlotIndex];
 			if (ConfigManager)
 			{
 				if (const FYijianSkillDefinition* Skill =
 					ConfigManager->GetYijianSkillConfig(KnownSkills[GlobalSlotIndex]))
 				{
-					DesiredNumericSkillIds[SlotIndex] = Skill->NumericSkillId;
+					if (!Skill->IsPassive())
+					{
+						DesiredSkillIds[SlotIndex] = Skill->SkillId;
+						DesiredNumericSkillIds[SlotIndex] = Skill->NumericSkillId;
+					}
 				}
+			}
+			else
+			{
+				DesiredSkillIds[SlotIndex] = KnownSkills[GlobalSlotIndex];
 			}
 		}
 	}
@@ -378,13 +460,16 @@ void USkillActionBarWidget::RefreshState()
 	{
 		return;
 	}
+	const UMMOClientBusinessSubsystem* Runtime = GameInstance
+		? GameInstance->GetSubsystem<UMMOClientBusinessSubsystem>() : nullptr;
+	const bool bAuthoritativeOnline = Runtime
+		&& Runtime->GetSessionContext().Mode == EMMOClientRuntimeMode::Online;
 	const UMMONetworkSubsystem* Network = GameInstance
 		? GameInstance->GetSubsystem<UMMONetworkSubsystem>() : nullptr;
-	const bool bAuthoritativeOnline = Skills->IsAuthoritativeSkillBookActive()
-		|| (Network && Network->IsConnected() && Network->IsWorldSessionReady());
+	const bool bRuntimeAvailable = !bAuthoritativeOnline
+		|| (Network && Network->IsRuntimeStreamAvailable());
 	const float GlobalRemaining = bAuthoritativeOnline
-		? Skills->GetAuthoritativeGlobalCooldownRemaining()
-		: Skills->GetGlobalCooldownRemaining();
+		? 0.0f : Skills->GetGlobalCooldownRemaining();
 
 	for (USkillActionBarSlotWidget* SlotWidget : RuntimeSlots)
 	{
@@ -415,27 +500,48 @@ void USkillActionBarWidget::RefreshState()
 				}
 			}
 		}
-		const float SkillRemaining = bAuthoritativeOnline && RichConfig
-			? Skills->GetAuthoritativeCooldownRemaining(
-				SlotWidget->GetBoundNumericSkillId() > 0
-					? SlotWidget->GetBoundNumericSkillId() : RichConfig->NumericSkillId)
-			: Skills->GetCooldownRemaining(SlotWidget->GetBoundSkillId());
-		const float Remaining = FMath::Max(SkillRemaining, GlobalRemaining);
 		const float SkillEnergyCost = ActiveLevel
 			? static_cast<float>(ActiveLevel->SkillEnergyCost) : Config->ManaCost;
-		const bool bHasResources = bAuthoritativeOnline
-			? (!Skills->HasAuthoritativeSkillEnergy()
-				|| static_cast<float>(Skills->GetAuthoritativeRemainingSkillEnergy())
-					>= SkillEnergyCost)
-			: (Attributes->GetCurrentMana() >= SkillEnergyCost
-				&& Attributes->GetCurrentStamina() >= Config->StaminaCost);
+		if (bAuthoritativeOnline)
+		{
+			const int64 NumericSkillId = SlotWidget->GetBoundNumericSkillId() > 0
+				? SlotWidget->GetBoundNumericSkillId()
+				: (RichConfig ? RichConfig->NumericSkillId : 0);
+			FSkillActionBarRuntimePresentationInput Input;
+			Input.Readiness = Skills->EvaluateAuthoritativeSkillReadiness(
+				NumericSkillId, FMath::Max(0, FMath::RoundToInt(SkillEnergyCost)));
+			Input.bRuntimeStreamAvailable = bRuntimeAvailable;
+			Input.SkillCooldownDurationSeconds = ActiveLevel
+				? static_cast<float>(ActiveLevel->CooldownMs) / 1000.0f
+				: Config->Cooldown;
+			Input.GlobalCooldownDurationSeconds = ActiveLevel
+				? static_cast<float>(ActiveLevel->GlobalCooldownMs) / 1000.0f
+				: 0.0f;
+			const FSkillActionBarRuntimePresentation Presentation =
+				FSkillActionBarRuntimePresentation::Build(Input);
+			SlotWidget->ApplyRuntimeState(
+				Presentation.bHasUsableResources,
+				Presentation.bHasAvailableCharge,
+				Presentation.BlockingRemainingSeconds,
+				Presentation.BlockingTotalDurationSeconds,
+				Presentation.AvailableCharges,
+				Presentation.MaximumCharges);
+			continue;
+		}
 
+		const float SkillRemaining = Skills->GetCooldownRemaining(
+			SlotWidget->GetBoundSkillId());
+		const float Remaining = FMath::Max(SkillRemaining, GlobalRemaining);
+		const bool bHasResources = Attributes->GetCurrentMana() >= SkillEnergyCost
+			&& Attributes->GetCurrentStamina() >= Config->StaminaCost;
 		float TotalDuration = ActiveLevel
-			? static_cast<float>(ActiveLevel->CooldownMs) / 1000.0f : Config->Cooldown;
+			? static_cast<float>(ActiveLevel->CooldownMs) / 1000.0f
+			: Config->Cooldown;
 		if (GlobalRemaining >= SkillRemaining && ActiveLevel)
 		{
 			TotalDuration = static_cast<float>(ActiveLevel->GlobalCooldownMs) / 1000.0f;
 		}
-		SlotWidget->ApplyRuntimeState(bHasResources, Remaining, TotalDuration);
+		SlotWidget->ApplyRuntimeState(
+			bHasResources, true, Remaining, TotalDuration);
 	}
 }

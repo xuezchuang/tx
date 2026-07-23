@@ -41,6 +41,12 @@ bool FYijianSkillCatalogValidationTest::RunTest(const FString& Parameters)
 		PassiveCount += Skill.IsPassive() ? 1 : 0;
 		ActiveCount += Skill.IsPassive() ? 0 : 1;
 		PreviewLevelCount += Skill.ReferenceLevelConfirmed ? 0 : 1;
+		TestEqual(*FString::Printf(TEXT("%s learning rules remain explicit unknown data"),
+			*Skill.SkillId), Skill.LearningRulesEvidence, FString(TEXT("Unknown")));
+		TestEqual(*FString::Printf(TEXT("%s has no fabricated maximum level"),
+			*Skill.SkillId), Skill.MaximumLevel, 0);
+		TestTrue(*FString::Printf(TEXT("%s has no fabricated learning rows"),
+			*Skill.SkillId), Skill.LearningRules.IsEmpty());
 		const FYijianSkillLevelConfig* Level = Skill.GetReferenceLevelDefinition();
 		TestNotNull(*FString::Printf(TEXT("%s has a runtime reference level"), *Skill.SkillId), Level);
 		if (Level)
@@ -60,9 +66,17 @@ bool FYijianSkillCatalogValidationTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("String ids are unique"), Codes.Num(), 21);
 	TestEqual(TEXT("There are 18 active skills"), ActiveCount, 18);
 	TestEqual(TEXT("There are three passives"), PassiveCount, 3);
-	TestEqual(TEXT("Seven source levels remain marked as preview"), PreviewLevelCount, 7);
+	TestEqual(TEXT("Six source levels remain unconfirmed"), PreviewLevelCount, 6);
+	TestEqual(TEXT("Yijian range-unit scale uses the exact temporary contract value"),
+		Config->GetYijianRangeUnitCentimeters(), 100.0);
+	TestFalse(TEXT("Source-game range conversion remains explicitly unconfirmed"),
+		Config->IsYijianRangeUnitScaleConfirmed());
+	TestFalse(TEXT("Learning and upgrade rules remain explicitly unconfirmed"),
+		Config->AreYijianLearningRulesConfirmed());
 	TestTrue(TEXT("Yijian catalog fingerprint is stable and non-zero"),
 		Config->GetYijianSkillCatalogFingerprint() > 0);
+	TestEqual(TEXT("Yijian catalog manifest version is verified"),
+		Config->GetYijianSkillCatalogVersion(), 3);
 	const TArray<FYijianSkillDefinition> CoreLoopSkills = Skills.FilterByPredicate(
 		[](const FYijianSkillDefinition& Skill)
 		{
@@ -76,12 +90,33 @@ bool FYijianSkillCatalogValidationTest::RunTest(const FString& Parameters)
 			CoreLoopSkills[0].NumericSkillId, static_cast<int64>(11102));
 		TestTrue(TEXT("The phase-one sample level is source-confirmed"),
 			CoreLoopSkills[0].ReferenceLevelConfirmed);
+		const FYijianSkillLevelConfig* SampleLevel =
+			CoreLoopSkills[0].GetReferenceLevelDefinition();
+		TestNotNull(TEXT("The lifecycle sample has a reference row"), SampleLevel);
+		if (SampleLevel)
+		{
+			TestEqual(TEXT("The zero skill-energy value is marked unknown, not confirmed"),
+				SampleLevel->SkillEnergyCostEvidence, FString(TEXT("Unknown")));
+		}
+		TestEqual(TEXT("The lifecycle sample weapon requirement is explicitly unknown"),
+			CoreLoopSkills[0].RequiredWeaponEvidence, FString(TEXT("Unknown")));
 	}
+	const TArray<FYijianSkillDefinition> FullyExecutableSkills = Skills.FilterByPredicate(
+		[](const FYijianSkillDefinition& Skill)
+		{
+			return Skill.IsRuntimeFullyExecutable();
+		});
+	TestEqual(TEXT("No current skill is falsely marked fully executable"),
+		FullyExecutableSkills.Num(), 0);
 	const FYijianStatusDefinition* Rooted =
 		Config->GetYijianStatusConfig(TEXT("status_yijian_rooted"));
 	TestNotNull(TEXT("Rooted status is configured"), Rooted);
 	if (Rooted)
 	{
+		TestEqual(TEXT("Rooted has a stable numeric protocol id"),
+			Rooted->NumericStatusId, static_cast<int64>(21016));
+		TestTrue(TEXT("Numeric status lookup resolves the same status"),
+			Config->GetYijianStatusConfigByNumericId(21016) == Rooted);
 		TestTrue(TEXT("Rooted can break when damage is taken"), Rooted->RemovesOnDamage);
 		TestEqual(TEXT("Rooted has the screenshot-confirmed 50% damage break chance"),
 			Rooted->RemoveOnDamageChance, 0.5);
@@ -112,6 +147,14 @@ bool FYijianSkillCatalogValidationTest::RunTest(const FString& Parameters)
 			TestEqual(TEXT("Full-chance target threshold is structured"),
 				Dispel->FullChanceTargetLevelMax, 16);
 		}
+	}
+	const FYijianSkillDefinition* QuZeQuan = Config->GetYijianSkillConfigByNumericId(11104);
+	TestNotNull(TEXT("Qu Ze Quan is configured"), QuZeQuan);
+	if (QuZeQuan)
+	{
+		TestTrue(TEXT("Qu Ze Quan level one is confirmed by the full skill-panel reference"),
+			QuZeQuan->ReferenceLevelConfirmed);
+		TestEqual(TEXT("Qu Ze Quan reference level is one"), QuZeQuan->ReferenceLevel, 1);
 	}
 	return true;
 }

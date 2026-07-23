@@ -70,8 +70,8 @@ void USkillCatalogWidget::BuildDesignTimePreview()
 		PassiveEntry.SummaryText = TEXT("");
 		PassiveEntry.Level = 14;
 		PassiveEntry.bUnlocked = true;
-		PassiveEntry.bPassive = false;
-		PassiveEntry.bCanBind = true;
+		PassiveEntry.bPassive = true;
+		PassiveEntry.bCanBind = false;
 		SpecialSkillEntry->SetEntryData(
 			PassiveEntry,
 			LoadPreviewIcon(TEXT("/Game/Placeholder/SkillIcons/T_Skill_XianxinSwordArt.T_Skill_XianxinSwordArt")),

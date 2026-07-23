@@ -1,7 +1,8 @@
 {
-  "SchemaVersion": 1,
+  "SchemaVersion": 2,
   "Statuses": [
     {
+      "NumericStatusId": 21001,
       "StatusId": "status_yijian_blind",
       "DisplayName": "盲目",
       "Category": "Debuff",
@@ -16,6 +17,7 @@
       "Notes": "炫炎2级参考数据使命中力下降42，持续3秒；未来状态等级需要独立等级曲线。"
     },
     {
+      "NumericStatusId": 21002,
       "StatusId": "status_yijian_tingyu",
       "DisplayName": "听雨",
       "Category": "Buff",
@@ -30,6 +32,7 @@
       "Notes": "2级参考数据；普通攻击附加33点水伤并以20%触发缚体。持续时间未知，数值最终由技能等级数据提供。"
     },
     {
+      "NumericStatusId": 21003,
       "StatusId": "status_yijian_bind",
       "DisplayName": "缚体",
       "Category": "Debuff",
@@ -44,6 +47,7 @@
       "Notes": "绝对回避率下降40%；状态等级和持续时间未在截图中显示。"
     },
     {
+      "NumericStatusId": 21004,
       "StatusId": "status_yijian_yuqi",
       "DisplayName": "郁气",
       "Category": "Debuff",
@@ -60,6 +64,7 @@
       "Notes": "流风1级参考数据：2级郁气持续6秒。"
     },
     {
+      "NumericStatusId": 21005,
       "StatusId": "status_yijian_huanxin",
       "DisplayName": "幻心",
       "Category": "Buff",
@@ -76,6 +81,7 @@
       "Notes": "截图原文为挥砍加成力提升294，不是挥砍威力；技能等级和持续时间未知。"
     },
     {
+      "NumericStatusId": 21006,
       "StatusId": "status_yijian_bingjie",
       "DisplayName": "兵解",
       "Category": "Buff",
@@ -93,6 +99,7 @@
       "Notes": "持续30秒；不能与其他ultimate状态共存。技能等级未知。"
     },
     {
+      "NumericStatusId": 21007,
       "StatusId": "status_yijian_tianhui_passive",
       "DisplayName": "天回云舞剑被动",
       "Category": "Passive",
@@ -107,6 +114,7 @@
       "Notes": "10级参考数据；仅装备剑类武器时生效，不属于可驱散战斗状态。"
     },
     {
+      "NumericStatusId": 21008,
       "StatusId": "status_yijian_burning",
       "DisplayName": "烧伤",
       "Category": "DamageOverTime",
@@ -121,6 +129,7 @@
       "Notes": "道生火1级截图只确认20秒内产生30点持续烧伤；30点是总量或每跳、跳频与叠加规则均待确认。"
     },
     {
+      "NumericStatusId": 21009,
       "StatusId": "status_yijian_shangshan",
       "DisplayName": "上善若水",
       "Category": "Buff",
@@ -135,6 +144,7 @@
       "Notes": "每5秒恢复45点技力；持续时间未知。"
     },
     {
+      "NumericStatusId": 21010,
       "StatusId": "status_yijian_quzequan",
       "DisplayName": "曲则全",
       "Category": "Buff",
@@ -149,6 +159,7 @@
       "Notes": "截图技能等级和状态持续时间未知。"
     },
     {
+      "NumericStatusId": 21011,
       "StatusId": "status_yijian_slow",
       "DisplayName": "缓速",
       "Category": "Debuff",
@@ -163,6 +174,7 @@
       "Notes": "数值由状态等级/技能效果提供；2级参考值为移动速度-35%，11级数值未显示。"
     },
     {
+      "NumericStatusId": 21012,
       "StatusId": "status_yijian_shenzizai",
       "DisplayName": "身自在",
       "Category": "Buff",
@@ -180,6 +192,7 @@
       "Notes": "施加时解除缓速；与qinggong组互斥，但浮劲（稳定状态ID：status_qinggong_fujin）是明确例外。技能等级和持续时间未知。"
     },
     {
+      "NumericStatusId": 21013,
       "StatusId": "status_yijian_guanqimiao",
       "DisplayName": "观其妙",
       "Category": "Buff",
@@ -194,6 +207,7 @@
       "Notes": "持续45秒，每5秒选择最近敌人攻击；首次攻击时点和搜索半径未知。"
     },
     {
+      "NumericStatusId": 21014,
       "StatusId": "status_yijian_confusion",
       "DisplayName": "混乱",
       "Category": "Control",
@@ -210,6 +224,7 @@
       "Notes": "角色不受控制地在四周走动，无法使用正面技能；受到伤害后解除。"
     },
     {
+      "NumericStatusId": 21015,
       "StatusId": "status_yijian_yujian_passive",
       "DisplayName": "御剑术被动",
       "Category": "Passive",
@@ -224,6 +239,7 @@
       "Notes": "10级参考数据；截图未显示装备条件，不属于可驱散战斗状态。"
     },
     {
+      "NumericStatusId": 21016,
       "StatusId": "status_yijian_rooted",
       "DisplayName": "定身",
       "Category": "Control",
@@ -239,6 +255,7 @@
       "Notes": "无法移动；受到伤害后有50%几率解除。RemovesOnDamage=true表示存在受伤解除规则，并非每次必定解除。"
     },
     {
+      "NumericStatusId": 21017,
       "StatusId": "status_yijian_sluggish",
       "DisplayName": "迟钝",
       "Category": "Debuff",
@@ -254,6 +271,7 @@
       "Notes": "持续5秒；技能调息时间增加1秒指公共调息，不是单技能回气。"
     },
     {
+      "NumericStatusId": 21018,
       "StatusId": "status_yijian_bahuang",
       "DisplayName": "八荒地煞诀",
       "Category": "Buff",
@@ -272,6 +290,7 @@
       "Notes": "持续10秒。截图原文中定力、施法防护力与括号内会心防护力的精确属性映射待确认；防驱散覆盖目标身上的正面状态。"
     },
     {
+      "NumericStatusId": 21019,
       "StatusId": "status_yijian_xianxin_passive",
       "DisplayName": "仙心奕剑诀被动",
       "Category": "Passive",

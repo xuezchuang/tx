@@ -76,6 +76,7 @@ public:
 	void SetAuthoritativeEquipmentBonuses(float HealthBonus, float ManaBonus, float AttackBonus, float DefenseBonus, float MoveSpeedBonus);
 	void ApplyAuthoritativeCombatSnapshot(const TArray<FMMOClientAttributeValue>& Attributes,
 		const TArray<FMMOClientResourcePool>& Resources, bool bInDead);
+	void ApplyAuthoritativeHealthCurrent(float NewCurrentHealth);
 	void ApplyAuthoritativeManaCurrent(float NewCurrentMana);
 	void ClearAuthoritativeCombatSnapshot();
 

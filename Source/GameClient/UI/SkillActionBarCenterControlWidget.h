@@ -7,10 +7,17 @@
 class UButton;
 class UImage;
 
+DECLARE_MULTICAST_DELEGATE_OneParam(
+	FOnSkillActionBarExpandedChangedSignature, bool);
+
 UCLASS()
 class GAMECLIENT_API USkillActionBarCenterControlWidget : public UUserWidget
 {
 	GENERATED_BODY()
+
+public:
+	FOnSkillActionBarExpandedChangedSignature OnExpandedChanged;
+	bool IsExpanded() const { return bExpanded; }
 
 protected:
 	virtual void NativePreConstruct() override;

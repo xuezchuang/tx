@@ -201,6 +201,8 @@ bool UMMOCharacterGameplayStateSubsystem::ApplySkillBook(
 bool UMMOCharacterGameplayStateSubsystem::ApplySkillBookSnapshot(
 	const mmo::skill_wire::SkillBookWireResult& Snapshot,
 	const uint64 ExpectedCatalogFingerprint,
+	const int64 ExpectedCharacterId,
+	const int64 ExpectedCasterEntityId,
 	FString& OutError)
 {
 	if (!Snapshot.succeeded())
@@ -239,6 +241,13 @@ bool UMMOCharacterGameplayStateSubsystem::ApplySkillBookSnapshot(
 		|| !ToGameplayInt64(Snapshot.catalog_fingerprint, View.CatalogFingerprint))
 	{
 		OutError = TEXT("skill_book_snapshot_identity_invalid");
+		return false;
+	}
+	if (ExpectedCharacterId <= 0 || ExpectedCasterEntityId <= 0
+		|| View.CharacterId != ExpectedCharacterId
+		|| View.CasterEntityId != ExpectedCasterEntityId)
+	{
+		OutError = TEXT("skill_book_active_session_identity_mismatch");
 		return false;
 	}
 	for (const FMMOClientSkillCooldown& Cooldown : View.Cooldowns)

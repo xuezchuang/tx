@@ -43,6 +43,21 @@ public:
 	UPROPERTY(Config, EditAnywhere, Category = "MMO|Network", meta = (ClampMin = "1.0"))
 	float DomainRequestTimeoutSeconds = 15.0f;
 
+	UPROPERTY(Config, EditAnywhere, Category = "MMO|Network", meta = (ClampMin = "0.1", ClampMax = "30.0"))
+	float RuntimeFragmentTimeoutSeconds = 2.0f;
+
+	UPROPERTY(Config, EditAnywhere, Category = "MMO|Network", meta = (ClampMin = "0", ClampMax = "20"))
+	int32 SkillBookBusyRetryLimit = 6;
+
+	UPROPERTY(Config, EditAnywhere, Category = "MMO|Network", meta = (ClampMin = "0.05"))
+	float SkillBookBusyRetryInitialDelaySeconds = 0.25f;
+
+	UPROPERTY(Config, EditAnywhere, Category = "MMO|Network", meta = (ClampMin = "0.05"))
+	float SkillBookBusyRetryMaximumDelaySeconds = 4.0f;
+
+	UPROPERTY(Config, EditAnywhere, Category = "MMO|Network", meta = (ClampMin = "1.0"))
+	float SkillBookBusyRetryWindowSeconds = 30.0f;
+
 	UPROPERTY(Config, EditAnywhere, Category = "MMO|Network", meta = (ClampMin = "0.1"))
 	float ReconnectInitialDelaySeconds = 1.0f;
 

@@ -34,16 +34,25 @@ class GAMECLIENT_API USkillActionBarSlotWidget : public UUserWidget
 public:
 	bool IsRuntimeSkillSlot() const;
 	bool IsPresentationReady() const;
-	void InitializeRuntimeSlot(int32 InHotkeyIndex);
+	void InitializeRuntimeSlot(int32 InActionBarSlotIndex, int32 InHotkeyIndex);
 	bool MatchesBinding(const FString& InSkillId, int64 InNumericSkillId) const;
 	void SetBinding(const FString& InSkillId, int64 InNumericSkillId, UTexture2D* InIconTexture);
 	void ClearBinding();
-	void ApplyRuntimeState(bool bHasResources, float RemainingSeconds, float TotalDurationSeconds);
+	void ApplyRuntimeState(
+		bool bHasResources,
+		bool bHasAvailableCharge,
+		float RemainingSeconds,
+		float TotalDurationSeconds,
+		int32 AvailableCharges = 1,
+		int32 MaximumCharges = 1);
 	const FString& GetBoundSkillId() const;
 	int64 GetBoundNumericSkillId() const;
 
 protected:
 	virtual void NativePreConstruct() override;
+	virtual FReply NativeOnMouseButtonDown(
+		const FGeometry& InGeometry,
+		const FPointerEvent& InMouseEvent) override;
 
 private:
 	void ApplyIcon(
@@ -53,6 +62,7 @@ private:
 	void RefreshAuthoredPresentation();
 	void RefreshHotkey();
 	void HideCooldown();
+	void ShowChargeCount(int32 AvailableCharges, int32 MaximumCharges);
 	void SetVisualState(ESkillActionBarSlotVisualState InVisualState);
 	void SetCooldown(float RemainingSeconds, float RemainingRatio);
 
@@ -88,4 +98,5 @@ private:
 
 	FString BoundSkillId;
 	int64 BoundNumericSkillId = 0;
+	int32 ActionBarSlotIndex = INDEX_NONE;
 };

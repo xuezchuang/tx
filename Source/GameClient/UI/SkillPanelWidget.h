@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "Blueprint/UserWidget.h"
+#include "MMO/Runtime/MMOClientBusinessTypes.h"
 #include "UI/SkillPanelTypes.h"
 #include "SkillPanelWidget.generated.h"
 
@@ -17,6 +18,12 @@ class UTexture2D;
 class UVerticalBox;
 class UWidget;
 class USkillComponent;
+class APawn;
+namespace mmo::skill_wire
+{
+	struct SkillBookMutationWireResult;
+	struct SkillBookWireResult;
+}
 
 UCLASS()
 class GAMECLIENT_API USkillPanelWidget : public UUserWidget
@@ -32,6 +39,14 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category = "RPG|UI")
 	void OpenCategory(int32 CategoryIndex);
+
+	// Native/Blueprint hook for a future Learn/Upgrade button. The authoritative
+	// skill snapshot decides whether the operation is Learn or Upgrade.
+	UFUNCTION(BlueprintCallable, Category = "RPG|UI|Skills")
+	int64 RequestSelectedSkillLearningOrUpgrade();
+
+	UFUNCTION(BlueprintPure, Category = "RPG|UI|Skills")
+	FString GetLastSkillMutationStatus() const { return LastSkillMutationStatus; }
 
 protected:
 	virtual FReply NativeOnKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent) override;
@@ -89,6 +104,18 @@ private:
 	int32 ActiveCategoryIndex = 0;
 	int32 SelectedSkillIndex = 0;
 	int32 NextReplacementSlot = 0;
+	int64 LastSkillMutationNumericId = 0;
+	int32 AwaitedSkillMutationLevel = 0;
+	uint64 AwaitedSkillMutationRequestId = 0;
+	uint64 AwaitedSkillBookRequestIdFloor = 0;
+	int64 AwaitedSkillBookRevision = 0;
+	int64 AwaitedSkillMutationSessionEpoch = 0;
+	int64 AwaitedSkillMutationCharacterId = 0;
+	bool bAwaitingSkillMutationSnapshot = false;
+	FString LastSkillMutationStatus;
+	TWeakObjectPtr<USkillComponent> BoundSkillComponent;
+	FDelegateHandle SkillBookMutationResultHandle;
+	FDelegateHandle SkillBookSnapshotAppliedHandle;
 
 	void BuildCategoryData();
 	void InitializeChildWidgets();
@@ -100,11 +127,23 @@ private:
 	UTexture2D* LoadSkillIcon(const FString& SkillId) const;
 	FString GetConfiguredSkillName(const FSkillPanelEntryData& SkillEntry) const;
 	USkillComponent* GetOwningSkillComponent() const;
+	void RefreshOwningSkillComponentBinding();
 	void BindSkillToActionBar(int64 NumericSkillId);
+	void HandleSkillBookMutationResult(
+		const mmo::skill_wire::SkillBookMutationWireResult& Result);
+	void HandleSkillBookSnapshotApplied(
+		const mmo::skill_wire::SkillBookWireResult& Result);
+	void ClearSkillMutationAwaitState();
 	TSubclassOf<USkillSchoolTabWidget> ResolveSchoolTabClass() const;
 
 	UFUNCTION()
 	void OnAuthoritativeSkillStateChanged();
+
+	UFUNCTION()
+	void OnMMORuntimeReset(EMMOClientResetReason Reason, int64 NewSessionEpoch);
+
+	UFUNCTION()
+	void OnOwningPawnChanged(APawn* OldPawn, APawn* NewPawn);
 
 	UFUNCTION()
 	void OnSchoolSelected(int32 CategoryIndex);

@@ -36,6 +36,7 @@ void USkillActionBarCenterControlWidget::HandleExpandToggleClicked()
 {
 	bExpanded = !bExpanded;
 	RefreshExpandToggleVisual();
+	OnExpandedChanged.Broadcast(bExpanded);
 }
 
 void USkillActionBarCenterControlWidget::RefreshExpandToggleVisual()

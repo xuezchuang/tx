@@ -301,6 +301,27 @@ void UAttributeComponent::ClearAuthoritativeCombatSnapshot()
 	bAuthoritativeCombatStateActive = false;
 }
 
+void UAttributeComponent::ApplyAuthoritativeHealthCurrent(const float NewCurrentHealth)
+{
+	if (!FMath::IsFinite(NewCurrentHealth) || NewCurrentHealth < 0.0f) return;
+	const float OldHealth = CurrentHealth;
+	const bool bWasDead = bDead;
+	// Runtime events carry an absolute current value but not a maximum. Preserve
+	// a known larger maximum while still accepting a valid authoritative value.
+	MaxHealth = FMath::Max(MaxHealth, NewCurrentHealth - EquipmentHealthBonus);
+	CurrentHealth = NewCurrentHealth;
+	bDead = CurrentHealth <= 0.0f;
+	bAuthoritativeCombatStateActive = true;
+	if (!FMath::IsNearlyEqual(OldHealth, CurrentHealth))
+	{
+		OnHealthChanged.Broadcast(OldHealth, CurrentHealth, GetOwner());
+	}
+	if (!bWasDead && bDead)
+	{
+		OnDeath.Broadcast();
+	}
+}
+
 void UAttributeComponent::ApplyAuthoritativeManaCurrent(const float NewCurrentMana)
 {
 	if (!FMath::IsFinite(NewCurrentMana) || NewCurrentMana < 0.0f) return;
@@ -309,6 +330,7 @@ void UAttributeComponent::ApplyAuthoritativeManaCurrent(const float NewCurrentMa
 	// known larger maximum, but do not clamp a valid authoritative current value.
 	MaxMana = FMath::Max(MaxMana, NewCurrentMana - EquipmentManaBonus);
 	CurrentMana = NewCurrentMana;
+	bAuthoritativeCombatStateActive = true;
 	if (!FMath::IsNearlyEqual(OldMana, CurrentMana))
 	{
 		OnManaChanged.Broadcast(OldMana, CurrentMana);

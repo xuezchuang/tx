@@ -60,6 +60,10 @@ bool FMMOClientBusinessRuntimeTest::RunTest(const FString& Parameters)
 		Runtime->NotifyAuthenticationStarted(Error));
 	TestTrue(TEXT("Account context enters character select"),
 		Runtime->NotifyAccountAuthenticated(101, Error));
+	TestFalse(TEXT("A zero world instance cannot start world entry"),
+		Runtime->BeginWorldEntry(202, 0, Error));
+	TestEqual(TEXT("A missing authority world id has a stable rejection"), Error,
+		FString(TEXT("world_entry_context_invalid")));
 	TestTrue(TEXT("Character entry starts loading"),
 		Runtime->BeginWorldEntry(202, 303, Error));
 	TestTrue(TEXT("Standalone world becomes ready"),
@@ -172,6 +176,92 @@ bool FMMOClientBusinessRuntimeTest::RunTest(const FString& Parameters)
 		EMMOClientSessionPhase::CharacterSelect);
 	TestTrue(TEXT("Reset test feature is removed before captured callback state expires"),
 		Runtime->UnregisterFeature(ReentrantFeature));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FMMOClientBusinessWorldDescriptorTest,
+	"GameClient.MMO.Business.AuthoritativeWorldDescriptor",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FMMOClientBusinessWorldDescriptorTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	MMOClientBusinessTests::FGameInstanceContext Context;
+	UMMOClientBusinessSubsystem* Runtime =
+		Context.GameInstance->GetSubsystem<UMMOClientBusinessSubsystem>();
+	UMMONetworkSubsystem* Network =
+		Context.GameInstance->GetSubsystem<UMMONetworkSubsystem>();
+	if (!TestNotNull(TEXT("Business runtime exists"), Runtime)
+		|| !TestNotNull(TEXT("Network runtime exists"), Network)) return false;
+
+	Network->ConnectionState = EMMONetworkState::Connected;
+	Network->DesiredRole = UMMONetworkSubsystem::EEndpointRole::Gate;
+	FString Error;
+	if (!TestTrue(TEXT("Online account reaches character selection"),
+		Runtime->NotifyAuthenticationStarted(Error)
+		&& Runtime->NotifyAccountAuthenticated(101, Error))) return false;
+
+	mmo::world_session_wire::WorldSessionDescriptor Descriptor;
+	Descriptor.account_id = mmo::AccountId{101};
+	Descriptor.character_id = mmo::CharacterId{202};
+	Descriptor.entity_id = mmo::EntityId{202};
+	Descriptor.world_instance_id = mmo::WorldInstanceId{4'294'967'297ULL};
+	Descriptor.server_id = 13;
+	Descriptor.map_id = 7;
+	Descriptor.layer = -1;
+	Descriptor.issued_at_ms = 9'876;
+	Network->OnWorldSessionDescriptorReceived.Broadcast(Descriptor);
+	const FMMOClientSessionContext Session = Runtime->GetSessionContext();
+	TestEqual(TEXT("Descriptor completes native world entry"), Session.Phase,
+		EMMOClientSessionPhase::InWorld);
+	TestEqual(TEXT("Descriptor supplies authoritative character"),
+		Session.CharacterId, static_cast<int64>(202));
+	TestEqual(TEXT("Descriptor supplies authoritative entity"),
+		Session.EntityId, static_cast<int64>(202));
+	TestEqual(TEXT("Descriptor supplies opaque world instance"),
+		Session.WorldInstanceId, static_cast<int64>(4'294'967'297ULL));
+	TestEqual(TEXT("Descriptor supplies Game server id"), Session.ServerId, 13);
+	TestTrue(TEXT("Descriptor establishes a ready transport world"),
+		Network->IsWorldSessionReady());
+	TestEqual(TEXT("World entry queues one character-bootstrap request"),
+		Network->SendQueue.Num(), 1);
+
+	Network->OnWorldSessionDescriptorReceived.Broadcast(Descriptor);
+	TestEqual(TEXT("An identical descriptor is idempotent"),
+		Network->SendQueue.Num(), 1);
+
+	const int64 EpochBeforeBarrierReentry = Runtime->GetSessionEpoch();
+	const int32 QueueBeforeBarrierReentry = Network->SendQueue.Num();
+	Network->RuntimeStreamState = EMMORuntimeStreamState::BarrierBlocked;
+	++Descriptor.issued_at_ms;
+	Network->OnWorldSessionDescriptorReceived.Broadcast(Descriptor);
+	TestEqual(TEXT("A fresh descriptor rebuilds a blocked public world"),
+		Runtime->GetSessionPhase(), EMMOClientSessionPhase::InWorld);
+	TestEqual(TEXT("Barrier rebuild advances the world session epoch"),
+		Runtime->GetSessionEpoch(), EpochBeforeBarrierReentry + 1);
+	TestEqual(TEXT("Barrier rebuild queues a fresh character bootstrap"),
+		Network->SendQueue.Num(), QueueBeforeBarrierReentry + 1);
+
+	Network->RuntimeStreamState = EMMORuntimeStreamState::BarrierBlocked;
+	const int64 EpochBeforeStaleDescriptor = Runtime->GetSessionEpoch();
+	const int32 QueueBeforeStaleDescriptor = Network->SendQueue.Num();
+	AddExpectedError(
+		TEXT("Rejected a stale MMO world-session rebuild descriptor."),
+		EAutomationExpectedErrorFlags::Exact, 1);
+	Network->OnWorldSessionDescriptorReceived.Broadcast(Descriptor);
+	TestEqual(TEXT("A stale rebuild descriptor preserves the epoch"),
+		Runtime->GetSessionEpoch(), EpochBeforeStaleDescriptor);
+	TestEqual(TEXT("A stale rebuild descriptor queues no requests"),
+		Network->SendQueue.Num(), QueueBeforeStaleDescriptor);
+
+	Descriptor.account_id = mmo::AccountId{999};
+	AddExpectedError(
+		TEXT("Rejected an MMO world-session descriptor for another account."),
+		EAutomationExpectedErrorFlags::Exact, 1);
+	Network->OnWorldSessionDescriptorReceived.Broadcast(Descriptor);
+	TestEqual(TEXT("A different account cannot replace the active world"),
+		Runtime->GetSessionContext().AccountId, static_cast<int64>(101));
 	return true;
 }
 

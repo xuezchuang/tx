@@ -3,12 +3,64 @@
 #include "CoreMinimal.h"
 #include "Components/ActorComponent.h"
 #include "MMO/Client/MMOClientTypes.h"
+#include "MMO/MMOCombatStateSubsystem.h"
 #include "SkillComponent.generated.h"
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnMMOSkillStateChangedSignature);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnMMOSkillCastStateChangedSignature);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(
 	FOnMMOSkillCastRequestedSignature, const FMMOClientSkillCastIntent&, Intent);
+
+USTRUCT(BlueprintType)
+struct GAMECORE_API FMMOClientAuthoritativeSkillReadiness
+{
+	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadOnly, Category = "MMO|Skill")
+	int64 SkillId = 0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "MMO|Skill")
+	bool bCooldownStateKnown = false;
+
+	UPROPERTY(BlueprintReadOnly, Category = "MMO|Skill")
+	bool bSkillEnergyKnown = false;
+
+	UPROPERTY(BlueprintReadOnly, Category = "MMO|Skill")
+	bool bHasEnoughSkillEnergy = false;
+
+	UPROPERTY(BlueprintReadOnly, Category = "MMO|Skill")
+	bool bHasAvailableCharge = false;
+
+	UPROPERTY(BlueprintReadOnly, Category = "MMO|Skill")
+	bool bCanRequestCast = false;
+
+	UPROPERTY(BlueprintReadOnly, Category = "MMO|Skill")
+	int32 RequiredSkillEnergy = 0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "MMO|Skill")
+	int32 RemainingSkillEnergy = -1;
+
+	UPROPERTY(BlueprintReadOnly, Category = "MMO|Skill")
+	int32 AvailableCharges = 0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "MMO|Skill")
+	int32 MaximumCharges = 0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "MMO|Skill")
+	float SkillCooldownRemainingSeconds = 0.0f;
+
+	UPROPERTY(BlueprintReadOnly, Category = "MMO|Skill")
+	float GlobalCooldownRemainingSeconds = 0.0f;
+
+	UPROPERTY(BlueprintReadOnly, Category = "MMO|Skill")
+	float NextChargeRemainingSeconds = 0.0f;
+
+	UPROPERTY(BlueprintReadOnly, Category = "MMO|Skill")
+	float BlockingRemainingSeconds = 0.0f;
+
+	UPROPERTY(BlueprintReadOnly, Category = "MMO|Skill")
+	FString FailureReason;
+};
 
 UCLASS(ClassGroup = (RPG), meta = (BlueprintSpawnableComponent))
 class GAMECORE_API USkillComponent : public UActorComponent
@@ -17,6 +69,7 @@ class GAMECORE_API USkillComponent : public UActorComponent
 
 public:
 	USkillComponent();
+	static constexpr int32 ActionBarSlotCount = 30;
 
 	UPROPERTY(BlueprintAssignable, Category = "MMO|Skill")
 	FOnMMOSkillStateChangedSignature OnAuthoritativeSkillStateChanged;
@@ -52,6 +105,14 @@ public:
 	bool FindLearnedSkill(int64 SkillId, FMMOClientLearnedSkill& OutSkill) const;
 
 	UFUNCTION(BlueprintPure, Category = "MMO|Skill")
+	bool FindAuthoritativeSkillCooldown(
+		int64 SkillId, FMMOClientSkillCooldown& OutCooldown) const;
+
+	UFUNCTION(BlueprintPure, Category = "MMO|Skill")
+	FMMOClientAuthoritativeSkillReadiness EvaluateAuthoritativeSkillReadiness(
+		int64 SkillId, int32 RequiredSkillEnergy, int64 ServerNowMs = 0) const;
+
+	UFUNCTION(BlueprintPure, Category = "MMO|Skill")
 	float GetAuthoritativeCooldownRemaining(int64 SkillId, int64 ServerNowMs = 0) const;
 
 	UFUNCTION(BlueprintPure, Category = "MMO|Skill")
@@ -66,12 +127,27 @@ public:
 	void ApplyAuthoritativeCooldownResult(
 		int64 SkillId, int64 SkillReadyAtMs, int64 GlobalReadyAtMs,
 		int64 ServerTimestampMs = 0, int32 RemainingSkillEnergy = -1);
+	bool ApplyAuthoritativeRuntimeCooldown(
+		const FMMOClientRuntimeSkillCooldownState& RuntimeCooldown);
+	void ClearAuthoritativeRuntimeCooldowns();
+	void ClearAuthoritativeRuntimeEnergy();
+	void ApplyAuthoritativeSkillEnergy(
+		int32 RemainingSkillEnergy, int64 ServerTimestampMs = 0,
+		int64 EventSequence = 0);
 
 	UFUNCTION(BlueprintCallable, Category = "MMO|Skill")
 	bool BindSkillToActionBar(int32 SlotIndex, int64 SkillId);
 
 	UFUNCTION(BlueprintPure, Category = "MMO|Skill")
 	bool GetActionBarSlot(int32 SlotIndex, FMMOClientActionBarSlot& OutSlot) const;
+
+	TArray<FMMOClientActionBarSlot> GetActionBarBindings() const
+	{
+		return ActionBarSlots;
+	}
+	void ReplaceActionBarBindings(
+		const TArray<FMMOClientActionBarSlot>& NewBindings);
+	void ClearActionBarBindings();
 
 	UFUNCTION(BlueprintCallable, Category = "MMO|Skill")
 	bool RequestAuthoritativeSkillCast(
@@ -88,6 +164,9 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "MMO|Skill")
 	float GetAuthoritativeSkillCastProgress(int64 ServerNowMs = 0) const;
+
+	UFUNCTION(BlueprintPure, Category = "MMO|Skill")
+	int64 GetAuthoritativeServerNowMs() const { return ResolveAuthoritativeServerNowMs(0); }
 
 private:
 	UPROPERTY(VisibleAnywhere, Category = "RPG|Skill")
@@ -110,9 +189,18 @@ private:
 
 	TMap<int64, int64> AuthoritativeSkillReadyAtMs;
 	int64 AuthoritativeGlobalReadyAtMs = 0;
+	TMap<int64, int64> RuntimeCooldownEventSequenceBySkill;
+	TMap<int64, FMMOClientRuntimeSkillCooldownState> RuntimeCooldownOverlayBySkill;
+	int64 RuntimeGlobalCooldownEventSequence = 0;
+	bool bRuntimeCooldownAuthorityActive = false;
 	int64 AuthoritativeServerTimestampAtSyncMs = 0;
 	double AuthoritativeServerTimestampSyncSeconds = 0.0;
 	int32 AuthoritativeRemainingSkillEnergy = -1;
+	int64 AuthoritativeSkillEnergyEventSequence = 0;
 
+	bool SetAuthoritativeSkillEnergy(
+		int32 RemainingSkillEnergy, int64 ServerTimestampMs,
+		int64 EventSequence);
+	bool IsActionBarSkillEligible(int64 SkillId) const;
 	int64 ResolveAuthoritativeServerNowMs(int64 ExplicitServerNowMs) const;
 };

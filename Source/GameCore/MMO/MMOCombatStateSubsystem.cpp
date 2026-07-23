@@ -79,6 +79,40 @@ namespace
 			|| Type == mmo::ResourceType::Custom;
 	}
 
+	bool IsRuntimeSkillPhaseTerminal(const EMMOClientSkillCastPhase Phase)
+	{
+		return Phase == EMMOClientSkillCastPhase::Completed
+			|| Phase == EMMOClientSkillCastPhase::Interrupted
+			|| Phase == EMMOClientSkillCastPhase::Cancelled
+			|| Phase == EMMOClientSkillCastPhase::Rejected;
+	}
+
+	bool IsRuntimeSkillPhaseTransitionValid(
+		const EMMOClientSkillCastPhase Previous,
+		const EMMOClientSkillCastPhase Next)
+	{
+		if (IsRuntimeSkillPhaseTerminal(Previous) || Next == EMMOClientSkillCastPhase::Rejected)
+			return false;
+		switch (Previous)
+		{
+		case EMMOClientSkillCastPhase::Requested:
+			return Next == EMMOClientSkillCastPhase::Casting
+				|| Next == EMMOClientSkillCastPhase::Channeling
+				|| IsRuntimeSkillPhaseTerminal(Next);
+		case EMMOClientSkillCastPhase::Casting:
+			return Next == EMMOClientSkillCastPhase::Channeling
+				|| Next == EMMOClientSkillCastPhase::Completed
+				|| Next == EMMOClientSkillCastPhase::Interrupted
+				|| Next == EMMOClientSkillCastPhase::Cancelled;
+		case EMMOClientSkillCastPhase::Channeling:
+			return Next == EMMOClientSkillCastPhase::Completed
+				|| Next == EMMOClientSkillCastPhase::Interrupted
+				|| Next == EMMOClientSkillCastPhase::Cancelled;
+		default:
+			return false;
+		}
+	}
+
 	bool ToTargetSpec(const mmo::TargetSpec& Source, FMMOClientTargetSpec& OutValue)
 	{
 		if (static_cast<std::uint8_t>(Source.kind)
@@ -371,6 +405,7 @@ bool UMMOCombatStateSubsystem::ApplyStatusEffectApplied(
 		StatusEffects.Add(View);
 		RebuildStatusIndex();
 	}
+	RuntimeStatusLevelByInstanceId.Remove(View.InstanceId);
 	FMMOClientCombatFeedEntry Feed;
 	Feed.Kind = EMMOClientCombatEventKind::StatusApplied;
 	Feed.EventSequence = Sequence;
@@ -406,6 +441,7 @@ bool UMMOCombatStateSubsystem::ApplyStatusEffectRemoved(
 		StatusEffects.RemoveAt(*Index);
 		RebuildStatusIndex();
 	}
+	RuntimeStatusLevelByInstanceId.Remove(InstanceId);
 	FMMOClientCombatFeedEntry Feed;
 	Feed.Kind = EMMOClientCombatEventKind::StatusRemoved;
 	Feed.EventSequence = Sequence;
@@ -560,20 +596,799 @@ bool UMMOCombatStateSubsystem::ApplySkillCastEvent(
 	return true;
 }
 
+EMMORuntimeEventBatchApplyResult UMMOCombatStateSubsystem::ApplyRuntimeEventBatch(
+	const mmo::skill_event_wire::RuntimeEventBatch& Batch, FString& OutError)
+{
+	using namespace mmo::skill_event_wire;
+	if (LastRuntimeRevision != 0)
+	{
+		OutError = TEXT("runtime_event_schema_mixed");
+		return EMMORuntimeEventBatchApplyResult::Invalid;
+	}
+	std::vector<std::uint8_t> Canonical;
+	if (!EncodeRuntimeEventBatch(Batch, Canonical)
+		|| Batch.latest_sequence > static_cast<std::uint64_t>(MAX_int64))
+	{
+		OutError = TEXT("runtime_event_batch_invalid");
+		return EMMORuntimeEventBatchApplyResult::Invalid;
+	}
+
+	if (Batch.latest_sequence <= static_cast<std::uint64_t>(LastEventSequence))
+	{
+		OutError.Reset();
+		return EMMORuntimeEventBatchApplyResult::IgnoredOld;
+	}
+	if (LastEventSequence == MAX_int64
+		|| Batch.first_sequence != static_cast<std::uint64_t>(LastEventSequence + 1))
+	{
+		OutError = TEXT("runtime_event_sequence_gap");
+		return EMMORuntimeEventBatchApplyResult::NeedsRecovery;
+	}
+	return ApplyRuntimeEventsStaged(Batch.events, Batch.latest_sequence,
+		nullptr, nullptr, Batch.server_timestamp_ms, 0, OutError);
+}
+
+bool UMMOCombatStateSubsystem::EstablishRuntimeV2Baseline(
+	const mmo::skill_event_wire::v2::RuntimeIdentity& Identity,
+	const uint64 RuntimeRevision,
+	FString& OutError)
+{
+	if (!Identity.isValid()
+		|| Identity.character_id.value > static_cast<uint64>(MAX_int64)
+		|| Identity.world_instance_id.value > static_cast<uint64>(MAX_int64))
+	{
+		OutError = TEXT("runtime_v2_baseline_identity_invalid");
+		return false;
+	}
+	if (RuntimeRevision != 1)
+	{
+		OutError = TEXT("runtime_v2_baseline_revision_invalid");
+		return false;
+	}
+	if (LastEventSequence != 0)
+	{
+		OutError = TEXT("runtime_v2_baseline_sequence_conflict");
+		return false;
+	}
+	if (LastRuntimeRevision != 0
+		&& (LastRuntimeRevision != RuntimeRevision
+			|| RuntimeV2Identity.session_id != Identity.session_id
+			|| RuntimeV2Identity.character_id != Identity.character_id
+			|| RuntimeV2Identity.world_instance_id != Identity.world_instance_id))
+	{
+		OutError = TEXT("runtime_v2_baseline_revision_conflict");
+		return false;
+	}
+	RuntimeV2Identity = Identity;
+	LastRuntimeRevision = RuntimeRevision;
+	OutError.Reset();
+	return true;
+}
+
+EMMORuntimeEventBatchApplyResult
+UMMOCombatStateSubsystem::ApplyRuntimeEventTransactionV2(
+	const mmo::skill_event_wire::v2::RuntimeEventTransaction& Transaction,
+	const FMMOClientSkillBook& ActiveSkillBook,
+	FString& OutError)
+{
+	using namespace mmo::skill_event_wire;
+	using namespace mmo::skill_event_wire::v2;
+	if (!Transaction.identity.isValid()
+		|| Transaction.base_runtime_revision == 0
+		|| Transaction.base_runtime_revision == MAX_uint64
+		|| Transaction.runtime_revision != Transaction.base_runtime_revision + 1
+		|| Transaction.first_sequence == 0
+		|| Transaction.latest_sequence > static_cast<uint64>(MAX_int64)
+		|| Transaction.server_timestamp_ms <= 0
+		|| Transaction.events.empty()
+		|| Transaction.events.size() > MaximumTransactionEvents
+		|| Transaction.first_sequence > MAX_uint64 - (Transaction.events.size() - 1)
+		|| Transaction.latest_sequence
+			!= Transaction.first_sequence + Transaction.events.size() - 1)
+	{
+		OutError = TEXT("runtime_v2_transaction_invalid");
+		return EMMORuntimeEventBatchApplyResult::Invalid;
+	}
+	if (!RuntimeV2Identity.isValid()
+		|| Transaction.identity.session_id != RuntimeV2Identity.session_id
+		|| Transaction.identity.character_id != RuntimeV2Identity.character_id
+		|| Transaction.identity.world_instance_id
+			!= RuntimeV2Identity.world_instance_id)
+	{
+		OutError = TEXT("runtime_v2_identity_mismatch");
+		return EMMORuntimeEventBatchApplyResult::NeedsRecovery;
+	}
+
+	int64 TransactionCharacterId = 0;
+	if (!ToCombatInt64(Transaction.identity.character_id.value,
+			TransactionCharacterId)
+		|| ActiveSkillBook.CharacterId <= 0
+		|| ActiveSkillBook.CasterEntityId <= 0
+		|| ActiveSkillBook.Revision <= 0
+		|| TransactionCharacterId != ActiveSkillBook.CharacterId)
+	{
+		OutError = TEXT("runtime_v2_active_skill_book_identity_mismatch");
+		return EMMORuntimeEventBatchApplyResult::Invalid;
+	}
+
+	mmo::TimestampMs PreviousOccurredAtMs = 0;
+	for (std::size_t Index = 0; Index < Transaction.events.size(); ++Index)
+	{
+		const mmo::skill_event_wire::v2::RuntimeEvent& Event =
+			Transaction.events[Index];
+		if (!mmo::skill_event_wire::v2::IsValidRuntimeEvent(Event)
+			|| Event.base.sequence != Transaction.first_sequence + Index
+			|| Event.base.occurred_at_ms > Transaction.server_timestamp_ms
+			|| (Index != 0 && PreviousOccurredAtMs > Event.base.occurred_at_ms))
+		{
+			OutError = TEXT("runtime_v2_transaction_event_invalid");
+			return EMMORuntimeEventBatchApplyResult::Invalid;
+		}
+		PreviousOccurredAtMs = Event.base.occurred_at_ms;
+	}
+
+	if (Transaction.runtime_revision <= LastRuntimeRevision
+		&& Transaction.latest_sequence <= static_cast<uint64>(LastEventSequence))
+	{
+		OutError.Reset();
+		return EMMORuntimeEventBatchApplyResult::IgnoredOld;
+	}
+	if (LastRuntimeRevision == 0
+		|| LastRuntimeRevision == MAX_uint64
+		|| Transaction.base_runtime_revision != LastRuntimeRevision
+		|| Transaction.runtime_revision != LastRuntimeRevision + 1)
+	{
+		OutError = TEXT("runtime_v2_revision_gap");
+		return EMMORuntimeEventBatchApplyResult::NeedsRecovery;
+	}
+	if (LastEventSequence == MAX_int64
+		|| Transaction.first_sequence != static_cast<uint64>(LastEventSequence + 1))
+	{
+		OutError = TEXT("runtime_event_sequence_gap");
+		return EMMORuntimeEventBatchApplyResult::NeedsRecovery;
+	}
+
+	std::vector<mmo::skill_event_wire::RuntimeEvent> BaseEvents;
+	BaseEvents.reserve(Transaction.events.size());
+	for (const mmo::skill_event_wire::v2::RuntimeEvent& Event : Transaction.events)
+		BaseEvents.push_back(Event.base);
+	return ApplyRuntimeEventsStaged(BaseEvents, Transaction.latest_sequence,
+		&Transaction.events, &ActiveSkillBook, Transaction.server_timestamp_ms,
+		Transaction.runtime_revision, OutError);
+}
+
+EMMORuntimeEventBatchApplyResult UMMOCombatStateSubsystem::ApplyRuntimeEventsStaged(
+	const std::vector<mmo::skill_event_wire::RuntimeEvent>& Events,
+	const uint64 LatestSequence,
+	const std::vector<mmo::skill_event_wire::v2::RuntimeEvent>* V2Events,
+	const FMMOClientSkillBook* ActiveSkillBook,
+	const int64 ServerTimestampMs,
+	const uint64 RuntimeRevision,
+	FString& OutError)
+{
+	using namespace mmo::skill_event_wire;
+
+	TArray<FMMOClientCombatFeedEntry> StagedFeed = CombatFeed;
+	TArray<FMMOClientMonsterInstance> StagedMonsters = Monsters;
+	TArray<FMMOClientStatusEffect> StagedStatuses = StatusEffects;
+	TArray<FMMOClientSkillCastState> StagedCasts = SkillCasts;
+	TArray<FMMOClientRuntimeResourceState> StagedResources = RuntimeResources;
+	TArray<FMMOClientRuntimeTeleportView> StagedTeleports = RuntimeTeleports;
+	TArray<FMMOClientRuntimeSkillCooldownState> StagedCooldowns = RuntimeSkillCooldowns;
+	TMap<int64, int32> StagedMonsterIndex = MonsterIndexByEntityId;
+	TMap<int64, int32> StagedStatusIndex = StatusIndexByInstanceId;
+	TMap<int64, int32> StagedCastIndex = SkillCastIndexByCastId;
+	TMap<int64, int32> StagedStatusLevels = RuntimeStatusLevelByInstanceId;
+	TArray<int64> ChangedMonsterIds;
+	TArray<int64> ChangedCastCasterIds;
+	TArray<TPair<int64, EMMOClientResourceType>> ChangedResources;
+	TArray<int64> ChangedTeleportIds;
+	TArray<int64> ChangedCooldownSkillIds;
+	bool bFeedChanged = false;
+	bool bStatusesChanged = false;
+
+	const auto AppendFeed = [this, &StagedFeed, &bFeedChanged](
+		const FMMOClientCombatFeedEntry& Entry)
+	{
+		StagedFeed.Add(Entry);
+		const int32 Excess = StagedFeed.Num() - MaximumCombatFeedEntries;
+		if (Excess > 0) StagedFeed.RemoveAt(0, Excess, EAllowShrinking::No);
+		bFeedChanged = true;
+	};
+	const auto StageRuntimeResource = [this, &StagedResources, &ChangedResources](
+		const FMMOClientRuntimeResourceState& View)
+	{
+		const int32 ExistingIndex = StagedResources.IndexOfByPredicate(
+			[&View](const FMMOClientRuntimeResourceState& Existing)
+			{
+				return Existing.Target.EntityId == View.Target.EntityId
+					&& Existing.ResourceType == View.ResourceType;
+			});
+		if (StagedResources.IsValidIndex(ExistingIndex))
+		{
+			StagedResources[ExistingIndex] = View;
+		}
+		else
+		{
+			if (StagedResources.Num() >= MaximumRuntimeProjectionEntries)
+				StagedResources.RemoveAt(0, 1, EAllowShrinking::No);
+			StagedResources.Add(View);
+		}
+		if (!ChangedResources.ContainsByPredicate(
+			[&View](const TPair<int64, EMMOClientResourceType>& Change)
+			{
+				return Change.Key == View.Target.EntityId
+					&& Change.Value == View.ResourceType;
+			}))
+		{
+			ChangedResources.Add(TPair<int64, EMMOClientResourceType>(
+				View.Target.EntityId, View.ResourceType));
+		}
+	};
+	const auto RebuildStagedStatusIndex = [&StagedStatuses, &StagedStatusIndex]()
+	{
+		StagedStatusIndex.Reset();
+		for (int32 Index = 0; Index < StagedStatuses.Num(); ++Index)
+			StagedStatusIndex.Add(StagedStatuses[Index].InstanceId, Index);
+	};
+	const auto RebuildStagedCastIndex = [&StagedCasts, &StagedCastIndex]()
+	{
+		StagedCastIndex.Reset();
+		for (int32 Index = 0; Index < StagedCasts.Num(); ++Index)
+		{
+			if (StagedCasts[Index].CastId > 0)
+				StagedCastIndex.Add(StagedCasts[Index].CastId, Index);
+		}
+	};
+
+	for (std::size_t EventIndex = 0; EventIndex < Events.size(); ++EventIndex)
+	{
+		const RuntimeEvent& Event = Events[EventIndex];
+		int64 Sequence = 0;
+		int64 CastId = 0;
+		int64 RequestId = 0;
+		int64 StatusInstanceId = 0;
+		FMMOClientEntityRef Source;
+		FMMOClientEntityRef Target;
+		if (!ToCombatInt64(Event.sequence, Sequence)
+			|| !ToCombatInt64(Event.cast_id.value, CastId)
+			|| !ToCombatInt64(Event.request_id.value, RequestId)
+			|| !ToCombatInt64(Event.status_instance_id.value, StatusInstanceId)
+			|| !ToCombatEntityRef(
+				mmo::EntityRef{Event.source_entity_id, Event.source_entity_kind}, Source)
+			|| !ToCombatEntityRef(
+				mmo::EntityRef{Event.target_entity_id, Event.target_entity_kind}, Target))
+		{
+			OutError = TEXT("runtime_event_client_range_invalid");
+			return EMMORuntimeEventBatchApplyResult::Invalid;
+		}
+
+		switch (Event.type)
+		{
+		case RuntimeEventType::Cast:
+		{
+			FMMOClientTargetSpec CastTarget;
+			if (!ToTargetSpec(Event.target, CastTarget))
+			{
+				OutError = TEXT("runtime_cast_target_invalid");
+				return EMMORuntimeEventBatchApplyResult::Invalid;
+			}
+			FMMOClientSkillCastState View;
+			View.EventSequence = Sequence;
+			View.CastId = CastId;
+			View.RequestId = RequestId;
+			View.Caster = Source;
+			View.SkillId = static_cast<int64>(Event.skill_id.value);
+			View.SkillLevel = static_cast<int32>(Event.skill_level);
+			View.Target = CastTarget;
+			View.Phase = static_cast<EMMOClientSkillCastPhase>(Event.cast_phase);
+			View.EndReason = static_cast<EMMOClientSkillCastFailureReason>(Event.failure_reason);
+			View.OccurredAtMs = Event.occurred_at_ms;
+
+			int32 ExistingIndex = INDEX_NONE;
+			if (View.CastId > 0)
+			{
+				if (const int32* Found = StagedCastIndex.Find(View.CastId))
+					ExistingIndex = *Found;
+				if (ExistingIndex == INDEX_NONE)
+				{
+					const int32 RequestIndex = StagedCasts.IndexOfByPredicate(
+						[&View](const FMMOClientSkillCastState& Existing)
+						{
+							return Existing.RequestId == View.RequestId;
+						});
+					if (RequestIndex != INDEX_NONE)
+					{
+						OutError = TEXT("runtime_cast_id_changed");
+						return EMMORuntimeEventBatchApplyResult::Invalid;
+					}
+				}
+			}
+			else
+			{
+				ExistingIndex = StagedCasts.IndexOfByPredicate(
+					[&View](const FMMOClientSkillCastState& Existing)
+					{
+						return Existing.RequestId == View.RequestId;
+					});
+			}
+			if (StagedCasts.IsValidIndex(ExistingIndex))
+			{
+				const FMMOClientSkillCastState& Existing = StagedCasts[ExistingIndex];
+				if (!IsRuntimeSkillPhaseTransitionValid(Existing.Phase, View.Phase))
+				{
+					OutError = TEXT("runtime_cast_phase_regressed");
+					return EMMORuntimeEventBatchApplyResult::Invalid;
+				}
+				View.StartedAtMs = Existing.StartedAtMs;
+			}
+			if (View.Phase == EMMOClientSkillCastPhase::Requested
+				|| View.Phase == EMMOClientSkillCastPhase::Casting
+				|| View.Phase == EMMOClientSkillCastPhase::Channeling)
+			{
+				if (View.StartedAtMs == 0) View.StartedAtMs = View.OccurredAtMs;
+			}
+			else if (View.Phase != EMMOClientSkillCastPhase::Rejected)
+			{
+				View.CompletesAtMs = View.OccurredAtMs;
+			}
+			if (StagedCasts.IsValidIndex(ExistingIndex))
+				StagedCasts[ExistingIndex] = View;
+			else
+			{
+				if (StagedCasts.Num() >= MaximumSkillCastEntries)
+					StagedCasts.RemoveAt(0, 1, EAllowShrinking::No);
+				StagedCasts.Add(View);
+				RebuildStagedCastIndex();
+			}
+			FMMOClientCombatFeedEntry Feed;
+			Feed.Kind = EMMOClientCombatEventKind::SkillCast;
+			Feed.EventSequence = Sequence;
+			Feed.Source = Source;
+			Feed.Target = CastTarget.Entity;
+			Feed.DefinitionId = View.SkillId;
+			Feed.OccurredAtMs = View.OccurredAtMs;
+			AppendFeed(Feed);
+			ChangedCastCasterIds.AddUnique(Source.EntityId);
+			break;
+		}
+
+		case RuntimeEventType::Damage:
+		case RuntimeEventType::Healing:
+		{
+			FMMOClientCombatFeedEntry Feed;
+			Feed.Kind = Event.type == RuntimeEventType::Damage
+				? EMMOClientCombatEventKind::Damage : EMMOClientCombatEventKind::Healing;
+			Feed.EventSequence = Sequence;
+			Feed.Source = Source;
+			Feed.Target = Target;
+			Feed.DefinitionId = static_cast<int64>(Event.skill_id.value);
+			Feed.EffectiveAmount = Event.effective_amount;
+			Feed.bCriticalOrLethal = Event.flag
+				|| (Event.type == RuntimeEventType::Damage
+					&& Event.hit_outcome == HitOutcome::Critical);
+			Feed.OccurredAtMs = Event.occurred_at_ms;
+			AppendFeed(Feed);
+			FMMOClientRuntimeResourceState Health;
+			Health.EventSequence = Sequence;
+			Health.CastId = CastId;
+			Health.SkillId = static_cast<int64>(Event.skill_id.value);
+			Health.SkillLevel = static_cast<int32>(Event.skill_level);
+			Health.Source = Source;
+			Health.Target = Target;
+			Health.ResourceType = EMMOClientResourceType::Health;
+			Health.Delta = Event.type == RuntimeEventType::Damage
+				? -Event.effective_amount : Event.effective_amount;
+			Health.ValueAfter = Event.value_after;
+			Health.OccurredAtMs = Event.occurred_at_ms;
+			StageRuntimeResource(Health);
+			if (const int32* MonsterIndex = StagedMonsterIndex.Find(Target.EntityId))
+			{
+				if (StagedMonsters.IsValidIndex(*MonsterIndex))
+				{
+					FMMOClientMonsterInstance& Monster = StagedMonsters[*MonsterIndex];
+					for (FMMOClientResourcePool& Resource : Monster.Resources)
+					{
+						if (Resource.Type == EMMOClientResourceType::Health)
+						{
+							Resource.Current = FMath::Clamp(
+								Event.value_after, 0.0, Resource.Maximum);
+							break;
+						}
+					}
+					if (Event.type == RuntimeEventType::Damage && Event.flag)
+					{
+						Monster.LifeState = EMMOClientMonsterLifeState::Dead;
+						Monster.DiedAtMs = Event.occurred_at_ms;
+					}
+					ChangedMonsterIds.AddUnique(Target.EntityId);
+				}
+			}
+			break;
+		}
+
+		case RuntimeEventType::ResourceChanged:
+		{
+			FMMOClientRuntimeResourceState View;
+			View.EventSequence = Sequence;
+			View.CastId = CastId;
+			View.SkillId = static_cast<int64>(Event.skill_id.value);
+			View.SkillLevel = static_cast<int32>(Event.skill_level);
+			View.Source = Source;
+			View.Target = Target;
+			View.ResourceType = static_cast<EMMOClientResourceType>(Event.resource_type);
+			View.Delta = Event.effective_amount;
+			View.ValueAfter = Event.value_after;
+			View.OccurredAtMs = Event.occurred_at_ms;
+			StageRuntimeResource(View);
+			if (const int32* MonsterIndex = StagedMonsterIndex.Find(Target.EntityId))
+			{
+				if (StagedMonsters.IsValidIndex(*MonsterIndex))
+				{
+					for (FMMOClientResourcePool& Resource :
+						StagedMonsters[*MonsterIndex].Resources)
+					{
+						if (Resource.Type == View.ResourceType)
+						{
+							Resource.Current = FMath::Clamp(
+								View.ValueAfter, 0.0, Resource.Maximum);
+							ChangedMonsterIds.AddUnique(Target.EntityId);
+							break;
+						}
+					}
+				}
+			}
+			break;
+		}
+
+		case RuntimeEventType::StatusApplied:
+		{
+			FMMOClientStatusEffect View;
+			View.InstanceId = StatusInstanceId;
+			View.EffectId = static_cast<int64>(Event.status_effect_id.value);
+			View.Source = Source;
+			View.Target = Target;
+			View.StackCount = static_cast<int32>(Event.status_stack_count);
+			View.Lifecycle = EMMOClientStatusEffectLifecycle::Active;
+			View.AppliedAtMs = Event.occurred_at_ms;
+			View.ExpiresAtMs = Event.status_expires_at_ms;
+			View.NextTickAtMs = Event.status_next_tick_at_ms;
+			if (const int32* ExistingIndex = StagedStatusIndex.Find(View.InstanceId))
+				StagedStatuses[*ExistingIndex] = View;
+			else
+			{
+				if (StagedStatuses.Num()
+					>= static_cast<int32>(MaximumSnapshotStatuses))
+				{
+					OutError = TEXT("runtime_status_capacity_exceeded");
+					return EMMORuntimeEventBatchApplyResult::Invalid;
+				}
+				StagedStatuses.Add(View);
+				RebuildStagedStatusIndex();
+			}
+			StagedStatusLevels.Add(View.InstanceId, static_cast<int32>(Event.status_level));
+			FMMOClientCombatFeedEntry Feed;
+			Feed.Kind = EMMOClientCombatEventKind::StatusApplied;
+			Feed.EventSequence = Sequence;
+			Feed.Source = Source;
+			Feed.Target = Target;
+			Feed.DefinitionId = View.EffectId;
+			Feed.OccurredAtMs = View.AppliedAtMs;
+			AppendFeed(Feed);
+			bStatusesChanged = true;
+			break;
+		}
+
+		case RuntimeEventType::StatusRemoved:
+		{
+			if (const int32* ExistingIndex = StagedStatusIndex.Find(StatusInstanceId))
+			{
+				StagedStatuses.RemoveAt(*ExistingIndex);
+				RebuildStagedStatusIndex();
+			}
+			StagedStatusLevels.Remove(StatusInstanceId);
+			FMMOClientCombatFeedEntry Feed;
+			Feed.Kind = EMMOClientCombatEventKind::StatusRemoved;
+			Feed.EventSequence = Sequence;
+			Feed.Target = Target;
+			Feed.DefinitionId = static_cast<int64>(Event.status_effect_id.value);
+			Feed.OccurredAtMs = Event.occurred_at_ms;
+			AppendFeed(Feed);
+			bStatusesChanged = true;
+			break;
+		}
+
+		case RuntimeEventType::Teleport:
+		{
+			FMMOClientTargetSpec TeleportTarget;
+			if (!ToTargetSpec(Event.target, TeleportTarget))
+			{
+				OutError = TEXT("runtime_teleport_target_invalid");
+				return EMMORuntimeEventBatchApplyResult::Invalid;
+			}
+			FMMOClientRuntimeTeleportView View;
+			View.EventSequence = Sequence;
+			View.CastId = CastId;
+			View.SkillId = static_cast<int64>(Event.skill_id.value);
+			View.SkillLevel = static_cast<int32>(Event.skill_level);
+			View.Entity = Source;
+			View.Destination = TeleportTarget.Location;
+			View.OccurredAtMs = Event.occurred_at_ms;
+			const int32 ExistingIndex = StagedTeleports.IndexOfByPredicate(
+				[&View](const FMMOClientRuntimeTeleportView& Existing)
+				{
+					return Existing.Entity.EntityId == View.Entity.EntityId;
+				});
+			if (StagedTeleports.IsValidIndex(ExistingIndex))
+				StagedTeleports[ExistingIndex] = View;
+			else
+			{
+				if (StagedTeleports.Num() >= MaximumRuntimeProjectionEntries)
+					StagedTeleports.RemoveAt(0, 1, EAllowShrinking::No);
+				StagedTeleports.Add(View);
+			}
+			ChangedTeleportIds.AddUnique(Source.EntityId);
+			break;
+		}
+
+		case RuntimeEventType::CooldownChanged:
+		{
+			if (V2Events == nullptr || ActiveSkillBook == nullptr
+				|| V2Events->size() != Events.size())
+			{
+				OutError = TEXT("runtime_event_schema_v2_required");
+				return EMMORuntimeEventBatchApplyResult::Invalid;
+			}
+			const mmo::skill_event_wire::v2::RuntimeEvent& V2Event =
+				(*V2Events)[EventIndex];
+			if (Source.Kind != EMMOClientEntityKind::Player
+				|| Source.EntityId != ActiveSkillBook->CasterEntityId)
+			{
+				OutError = TEXT("runtime_cooldown_caster_mismatch");
+				return EMMORuntimeEventBatchApplyResult::Invalid;
+			}
+			if (Event.skill_level > static_cast<std::uint32_t>(MAX_int32))
+			{
+				OutError = TEXT("runtime_cooldown_skill_level_out_of_range");
+				return EMMORuntimeEventBatchApplyResult::Invalid;
+			}
+			const FMMOClientLearnedSkill* LearnedSkill =
+				ActiveSkillBook->LearnedSkills.FindByPredicate(
+					[&Event](const FMMOClientLearnedSkill& Skill)
+					{
+						return Skill.SkillId == static_cast<int64>(Event.skill_id.value);
+					});
+			if (LearnedSkill == nullptr)
+			{
+				OutError = TEXT("runtime_cooldown_unlearned_skill");
+				return EMMORuntimeEventBatchApplyResult::Invalid;
+			}
+			if (LearnedSkill->Level != static_cast<int32>(Event.skill_level))
+			{
+				OutError = TEXT("runtime_cooldown_skill_level_mismatch");
+				return EMMORuntimeEventBatchApplyResult::Invalid;
+			}
+
+			FMMOClientRuntimeSkillCooldownState View;
+			View.EventSequence = Sequence;
+			View.CastId = CastId;
+			View.SkillId = static_cast<int64>(Event.skill_id.value);
+			View.SkillLevel = static_cast<int32>(Event.skill_level);
+			View.Source = Source;
+			View.CooldownGroupId = static_cast<int64>(V2Event.cooldown_group_id.value);
+			View.AvailableCharges = static_cast<int32>(V2Event.available_charges);
+			View.MaximumCharges = static_cast<int32>(V2Event.maximum_charges);
+			View.ReadyAtMs = V2Event.skill_ready_at_ms;
+			View.NextChargeAtMs = V2Event.next_charge_at_ms;
+			View.GlobalReadyAtMs = V2Event.global_ready_at_ms;
+			View.OccurredAtMs = Event.occurred_at_ms;
+			View.ServerTimestampMs = ServerTimestampMs;
+			const int32 ExistingIndex = StagedCooldowns.IndexOfByPredicate(
+				[&View](const FMMOClientRuntimeSkillCooldownState& Existing)
+				{
+					return Existing.SkillId == View.SkillId;
+				});
+			if (StagedCooldowns.IsValidIndex(ExistingIndex))
+			{
+				StagedCooldowns[ExistingIndex] = View;
+			}
+			else
+			{
+				if (StagedCooldowns.Num() >= MaximumRuntimeProjectionEntries)
+					StagedCooldowns.RemoveAt(0, 1, EAllowShrinking::No);
+				StagedCooldowns.Add(View);
+			}
+			ChangedCooldownSkillIds.AddUnique(View.SkillId);
+			break;
+		}
+		}
+	}
+
+	CombatFeed = MoveTemp(StagedFeed);
+	Monsters = MoveTemp(StagedMonsters);
+	StatusEffects = MoveTemp(StagedStatuses);
+	SkillCasts = MoveTemp(StagedCasts);
+	RuntimeResources = MoveTemp(StagedResources);
+	RuntimeTeleports = MoveTemp(StagedTeleports);
+	RuntimeSkillCooldowns = MoveTemp(StagedCooldowns);
+	MonsterIndexByEntityId = MoveTemp(StagedMonsterIndex);
+	StatusIndexByInstanceId = MoveTemp(StagedStatusIndex);
+	SkillCastIndexByCastId = MoveTemp(StagedCastIndex);
+	RuntimeStatusLevelByInstanceId = MoveTemp(StagedStatusLevels);
+	LastEventSequence = static_cast<int64>(LatestSequence);
+	if (RuntimeRevision != 0) LastRuntimeRevision = RuntimeRevision;
+	OutError.Reset();
+
+	if (bFeedChanged) OnCombatFeedChanged.Broadcast();
+	for (const int64 EntityId : ChangedMonsterIds) OnMonsterStateChanged.Broadcast(EntityId);
+	if (bStatusesChanged) OnStatusEffectsChanged.Broadcast();
+	for (const int64 EntityId : ChangedCastCasterIds) OnSkillCastsChanged.Broadcast(EntityId);
+	for (const TPair<int64, EMMOClientResourceType>& Change : ChangedResources)
+		OnRuntimeResourceChanged.Broadcast(Change.Key, Change.Value);
+	for (const int64 EntityId : ChangedTeleportIds)
+		OnRuntimeTeleportObserved.Broadcast(EntityId);
+	for (const int64 SkillId : ChangedCooldownSkillIds)
+		OnRuntimeSkillCooldownChanged.Broadcast(SkillId);
+	return EMMORuntimeEventBatchApplyResult::Applied;
+}
+
+bool UMMOCombatStateSubsystem::BeginRuntimeRecovery(
+	const mmo::RequestId RequestId, const double DeadlineSeconds, FString& OutError)
+{
+	if (!RequestId.isValid() || !std::isfinite(DeadlineSeconds) || DeadlineSeconds <= 0.0)
+	{
+		OutError = TEXT("runtime_recovery_request_invalid");
+		return false;
+	}
+	if (HasPendingRuntimeRecovery())
+	{
+		OutError = TEXT("runtime_recovery_already_pending");
+		return false;
+	}
+	PendingRecoveryRequestId = RequestId.value;
+	PendingRecoveryLastSequence = LastEventSequence;
+	PendingRecoveryDeadlineSeconds = DeadlineSeconds;
+	OutError.Reset();
+	return true;
+}
+
+bool UMMOCombatStateSubsystem::ExpireRuntimeRecovery(const double CurrentTimeSeconds)
+{
+	if (!HasPendingRuntimeRecovery() || !std::isfinite(CurrentTimeSeconds)
+		|| CurrentTimeSeconds < PendingRecoveryDeadlineSeconds)
+	{
+		return false;
+	}
+	CancelRuntimeRecovery();
+	return true;
+}
+
+void UMMOCombatStateSubsystem::CancelRuntimeRecovery()
+{
+	PendingRecoveryRequestId = 0;
+	PendingRecoveryLastSequence = 0;
+	PendingRecoveryDeadlineSeconds = 0.0;
+}
+
+bool UMMOCombatStateSubsystem::ApplyRuntimeRecoverySnapshot(
+	const mmo::skill_event_wire::RecoverySnapshot& Snapshot,
+	FMMOClientRuntimeRecoveryApplied& OutApplied,
+	FString& OutError)
+{
+	using namespace mmo::skill_event_wire;
+	OutApplied = FMMOClientRuntimeRecoveryApplied{};
+	if (!HasPendingRuntimeRecovery()
+		|| Snapshot.request_id.value != PendingRecoveryRequestId)
+	{
+		OutError = TEXT("runtime_recovery_response_unsolicited");
+		return false;
+	}
+	if (LastRuntimeRevision != 0 || RuntimeV2Identity.isValid())
+	{
+		CancelRuntimeRecovery();
+		OutError = TEXT("runtime_recovery_schema_mixed");
+		return false;
+	}
+
+	std::vector<std::uint8_t> Canonical;
+	if (!EncodeRecoverySnapshot(Snapshot, Canonical))
+	{
+		CancelRuntimeRecovery();
+		OutError = TEXT("runtime_recovery_snapshot_invalid");
+		return false;
+	}
+	if (!Snapshot.succeeded())
+	{
+		CancelRuntimeRecovery();
+		OutError = FString::Printf(TEXT("runtime_recovery_rejected_%u"),
+			static_cast<uint32>(Snapshot.code));
+		return false;
+	}
+	if (Snapshot.latest_sequence > static_cast<std::uint64_t>(MAX_int64)
+		|| Snapshot.latest_sequence
+			< static_cast<std::uint64_t>(PendingRecoveryLastSequence)
+		|| Snapshot.latest_sequence < static_cast<std::uint64_t>(LastEventSequence))
+	{
+		CancelRuntimeRecovery();
+		OutError = TEXT("runtime_recovery_sequence_regressed");
+		return false;
+	}
+	if (Snapshot.latest_sequence != 0)
+	{
+		// Schema v1 only carries active statuses and local skill energy. Advancing
+		// a non-empty stream here would permanently skip resource, cast, damage,
+		// healing, teleport, and monster projections that are not in the snapshot.
+		CancelRuntimeRecovery();
+		OutError = TEXT("runtime_recovery_v1_snapshot_incomplete");
+		return false;
+	}
+
+	TArray<FMMOClientStatusEffect> ReplacementStatuses;
+	TMap<int64, int32> ReplacementStatusIndex;
+	TMap<int64, int32> ReplacementStatusLevels;
+	ReplacementStatuses.Reserve(static_cast<int32>(Snapshot.statuses.size()));
+	for (const StatusSnapshotEntry& Status : Snapshot.statuses)
+	{
+		FMMOClientStatusEffect View;
+		if (!ToCombatInt64(Status.status_instance_id.value, View.InstanceId)
+			|| !ToCombatEntityRef(
+				mmo::EntityRef{Status.source_entity_id, Status.source_entity_kind}, View.Source)
+			|| !ToCombatEntityRef(
+				mmo::EntityRef{Status.target_entity_id, Status.target_entity_kind}, View.Target))
+		{
+			CancelRuntimeRecovery();
+			OutError = TEXT("runtime_recovery_status_client_range_invalid");
+			return false;
+		}
+		View.EffectId = static_cast<int64>(Status.status_effect_id.value);
+		View.StackCount = static_cast<int32>(Status.stack_count);
+		View.Lifecycle = EMMOClientStatusEffectLifecycle::Active;
+		View.AppliedAtMs = Status.applied_at_ms;
+		View.ExpiresAtMs = Status.expires_at_ms;
+		View.NextTickAtMs = Status.next_tick_at_ms;
+		ReplacementStatusIndex.Add(View.InstanceId, ReplacementStatuses.Num());
+		ReplacementStatusLevels.Add(
+			View.InstanceId, static_cast<int32>(Status.status_level));
+		ReplacementStatuses.Add(MoveTemp(View));
+	}
+
+	StatusEffects = MoveTemp(ReplacementStatuses);
+	StatusIndexByInstanceId = MoveTemp(ReplacementStatusIndex);
+	RuntimeStatusLevelByInstanceId = MoveTemp(ReplacementStatusLevels);
+	LastEventSequence = static_cast<int64>(Snapshot.latest_sequence);
+	OutApplied.LastEventSequence = LastEventSequence;
+	OutApplied.ServerTimestampMs = Snapshot.server_timestamp_ms;
+	OutApplied.RemainingSkillEnergy = Snapshot.remaining_skill_energy;
+	CancelRuntimeRecovery();
+	OutError.Reset();
+	OnStatusEffectsChanged.Broadcast();
+	return true;
+}
+
 void UMMOCombatStateSubsystem::ClearAuthoritativeCombatState()
 {
 	const bool bHadState = !CombatFeed.IsEmpty() || !Monsters.IsEmpty()
-		|| !StatusEffects.IsEmpty() || !ThreatTables.IsEmpty() || !SkillCasts.IsEmpty();
+		|| !StatusEffects.IsEmpty() || !ThreatTables.IsEmpty() || !SkillCasts.IsEmpty()
+		|| !RuntimeResources.IsEmpty() || !RuntimeTeleports.IsEmpty()
+		|| !RuntimeSkillCooldowns.IsEmpty() || LastRuntimeRevision != 0;
+	const bool bHadRuntimeCooldowns = !RuntimeSkillCooldowns.IsEmpty();
 	CombatFeed.Reset();
 	Monsters.Reset();
 	StatusEffects.Reset();
 	ThreatTables.Reset();
 	SkillCasts.Reset();
+	RuntimeResources.Reset();
+	RuntimeTeleports.Reset();
+	RuntimeSkillCooldowns.Reset();
 	LastEventSequence = 0;
+	LastRuntimeRevision = 0;
+	RuntimeV2Identity = {};
 	MonsterIndexByEntityId.Reset();
 	StatusIndexByInstanceId.Reset();
 	ThreatIndexByOwnerId.Reset();
 	SkillCastIndexByCastId.Reset();
+	RuntimeStatusLevelByInstanceId.Reset();
+	CancelRuntimeRecovery();
 	if (bHadState)
 	{
 		OnCombatFeedChanged.Broadcast();
@@ -581,7 +1396,14 @@ void UMMOCombatStateSubsystem::ClearAuthoritativeCombatState()
 		OnStatusEffectsChanged.Broadcast();
 		OnThreatTableChanged.Broadcast(0);
 		OnSkillCastsChanged.Broadcast(0);
+		OnRuntimeResourceChanged.Broadcast(0, EMMOClientResourceType::Custom);
+		OnRuntimeTeleportObserved.Broadcast(0);
+		if (bHadRuntimeCooldowns) OnRuntimeSkillCooldownChanged.Broadcast(0);
 	}
+	// Resource consumers may hold an authoritative snapshot that was populated
+	// outside the runtime-event arrays. Use an explicit lifecycle notification
+	// instead of overloading the invalid (0, Custom) resource sentinel.
+	OnCombatStateCleared.Broadcast();
 }
 
 bool UMMOCombatStateSubsystem::FindMonster(const int64 EntityId,
@@ -648,6 +1470,61 @@ bool UMMOCombatStateSubsystem::FindLatestSkillCastForCaster(
 		}
 	}
 	return OutCast.CastId > 0;
+}
+
+bool UMMOCombatStateSubsystem::FindRuntimeResourceState(
+	const int64 EntityId,
+	const EMMOClientResourceType ResourceType,
+	FMMOClientRuntimeResourceState& OutState) const
+{
+	OutState = FMMOClientRuntimeResourceState{};
+	const FMMOClientRuntimeResourceState* Found = RuntimeResources.FindByPredicate(
+		[EntityId, ResourceType](const FMMOClientRuntimeResourceState& State)
+		{
+			return State.Target.EntityId == EntityId && State.ResourceType == ResourceType;
+		});
+	if (!Found) return false;
+	OutState = *Found;
+	return true;
+}
+
+bool UMMOCombatStateSubsystem::FindLatestRuntimeTeleport(
+	const int64 EntityId, FMMOClientRuntimeTeleportView& OutTeleport) const
+{
+	OutTeleport = FMMOClientRuntimeTeleportView{};
+	const FMMOClientRuntimeTeleportView* Found = RuntimeTeleports.FindByPredicate(
+		[EntityId](const FMMOClientRuntimeTeleportView& Teleport)
+		{
+			return Teleport.Entity.EntityId == EntityId;
+		});
+	if (!Found) return false;
+	OutTeleport = *Found;
+	return true;
+}
+
+bool UMMOCombatStateSubsystem::FindRuntimeStatusLevel(
+	const int64 EffectInstanceId, int32& OutStatusLevel) const
+{
+	OutStatusLevel = 0;
+	const int32* Found = RuntimeStatusLevelByInstanceId.Find(EffectInstanceId);
+	if (!Found) return false;
+	OutStatusLevel = *Found;
+	return true;
+}
+
+bool UMMOCombatStateSubsystem::FindRuntimeSkillCooldownState(
+	const int64 SkillId, FMMOClientRuntimeSkillCooldownState& OutState) const
+{
+	OutState = FMMOClientRuntimeSkillCooldownState{};
+	const FMMOClientRuntimeSkillCooldownState* Found =
+		RuntimeSkillCooldowns.FindByPredicate(
+			[SkillId](const FMMOClientRuntimeSkillCooldownState& State)
+			{
+				return State.SkillId == SkillId;
+			});
+	if (Found == nullptr) return false;
+	OutState = *Found;
+	return true;
 }
 
 bool UMMOCombatStateSubsystem::AcceptEventSequence(

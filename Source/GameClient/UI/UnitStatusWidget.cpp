@@ -7,8 +7,11 @@
 #include "Components/PanelWidget.h"
 #include "Components/ProgressBar.h"
 #include "Components/TextBlock.h"
+#include "Config/ConfigManager.h"
+#include "Engine/GameInstance.h"
 #include "GameFramework/PlayerController.h"
 #include "MMO/MMOClientViewModelLibrary.h"
+#include "Skill/SkillComponent.h"
 
 void UUnitStatusWidget::InitializeForMode(const EUnitStatusWidgetMode InMode)
 {
@@ -138,6 +141,14 @@ void UUnitStatusWidget::ApplyView(const FMMOClientUnitStatusView& View, const fl
 		View.StatusEffects.Num(), MaximumVisibleStatusEffects);
 	const int32 OverflowCount = FMath::Max(
 		0, View.StatusEffects.Num() - MaximumVisibleStatusEffects);
+	const UGameInstance* GameInstance = BoundPlayer.IsValid()
+		? BoundPlayer->GetGameInstance() : nullptr;
+	const UConfigManager* ConfigManager = GameInstance
+		? GameInstance->GetSubsystem<UConfigManager>() : nullptr;
+	const USkillComponent* SkillComponent = BoundPlayer.IsValid()
+		? BoundPlayer->GetSkillComponent() : nullptr;
+	const int64 ServerNowMs = SkillComponent
+		? SkillComponent->GetAuthoritativeServerNowMs() : 0;
 	if (UWidget* StatusIconListWidget = WidgetTree
 		? WidgetTree->FindWidget(TEXT("StatusIconList")) : nullptr)
 	{
@@ -170,9 +181,27 @@ void UUnitStatusWidget::ApplyView(const FMMOClientUnitStatusView& View, const fl
 			else
 			{
 				const FMMOClientStatusEffect& Effect = View.StatusEffects[Index];
-				StatusIconTexts[Index]->SetText(FText::FromString(Effect.StackCount > 1
-					? FString::Printf(TEXT("%lld\nx%d"), Effect.EffectId, Effect.StackCount)
-					: FString::Printf(TEXT("%lld"), Effect.EffectId)));
+				const FYijianStatusDefinition* Status = ConfigManager
+					? ConfigManager->GetYijianStatusConfigByNumericId(Effect.EffectId) : nullptr;
+				const FString BadgeText = Status
+					? Status->DisplayName.Left(2)
+					: FString::Printf(TEXT("%lld"), Effect.EffectId);
+				FString RuntimeText;
+				if (Effect.StackCount > 1)
+				{
+					RuntimeText = FString::Printf(TEXT("x%d"), Effect.StackCount);
+				}
+				if (Effect.ExpiresAtMs > 0 && ServerNowMs > 0)
+				{
+					const int64 RemainingMs = FMath::Max<int64>(
+						0, Effect.ExpiresAtMs - ServerNowMs);
+					const int64 RemainingSeconds = (RemainingMs + 999) / 1000;
+					if (!RuntimeText.IsEmpty()) RuntimeText += TEXT("/");
+					RuntimeText += FString::Printf(TEXT("%llds"), RemainingSeconds);
+				}
+				StatusIconTexts[Index]->SetText(FText::FromString(
+					RuntimeText.IsEmpty()
+						? BadgeText : BadgeText + TEXT("\n") + RuntimeText));
 			}
 		}
 	}

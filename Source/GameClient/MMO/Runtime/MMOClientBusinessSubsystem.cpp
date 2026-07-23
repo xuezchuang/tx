@@ -58,6 +58,14 @@ void UMMOClientBusinessSubsystem::Initialize(FSubsystemCollectionBase& Collectio
 		{
 			NetworkStateChangedHandle = Network->OnStateChanged.AddUObject(
 				this, &UMMOClientBusinessSubsystem::HandleNetworkStateChanged);
+			CharacterBootstrapHandle =
+				Network->OnCharacterBootstrapReceived.AddUObject(
+					this,
+					&UMMOClientBusinessSubsystem::HandleCharacterBootstrap);
+			WorldSessionDescriptorHandle =
+				Network->OnWorldSessionDescriptorReceived.AddUObject(
+					this,
+					&UMMOClientBusinessSubsystem::HandleWorldSessionDescriptor);
 		}
 	}
 
@@ -78,8 +86,14 @@ void UMMOClientBusinessSubsystem::Deinitialize()
 	if (UMMONetworkSubsystem* Network = NetworkSubsystem.Get())
 	{
 		Network->OnStateChanged.Remove(NetworkStateChangedHandle);
+		Network->OnCharacterBootstrapReceived.Remove(
+			CharacterBootstrapHandle);
+		Network->OnWorldSessionDescriptorReceived.Remove(
+			WorldSessionDescriptorHandle);
 	}
 	NetworkStateChangedHandle.Reset();
+	CharacterBootstrapHandle.Reset();
+	WorldSessionDescriptorHandle.Reset();
 	NetworkSubsystem.Reset();
 
 	TArray<TObjectPtr<UMMOClientFeature>> FeaturesToDeactivate = MoveTemp(FeatureObjects);
@@ -242,7 +256,7 @@ bool UMMOClientBusinessSubsystem::BeginWorldEntry(
 		return false;
 	}
 	if (Session.Phase != EMMOClientSessionPhase::CharacterSelect
-		|| Session.AccountId <= 0 || CharacterId <= 0 || WorldInstanceId < 0)
+		|| Session.AccountId <= 0 || CharacterId <= 0 || WorldInstanceId <= 0)
 	{
 		OutError = TEXT("world_entry_context_invalid");
 		return false;
@@ -285,18 +299,143 @@ bool UMMOClientBusinessSubsystem::NotifyWorldReady(int64 EntityId, FString& OutE
 			OutError = Network ? Network->GetLastError() : TEXT("network_subsystem_unavailable");
 			return false;
 		}
-		if (Network->RequestSkillBook() == 0)
+		if (!Network->PrepareRuntimeV2WorldSession(
+			Session.CharacterId, Session.WorldInstanceId))
 		{
 			OutError = Network->GetLastError();
 			Network->SetWorldSessionReady(false);
 			return false;
 		}
-		Session.ServerId = Network->GetServerId();
+		if (Network->RequestCharacterBootstrap(0) == 0)
+		{
+			OutError = Network->GetLastError();
+			Network->SetWorldSessionReady(false);
+			return false;
+		}
+		if (Session.ServerId <= 0) Session.ServerId = Network->GetServerId();
 	}
 
 	Session.EntityId = EntityId;
 	TransitionSession(EMMOClientSessionPhase::InWorld);
 	return true;
+}
+
+void UMMOClientBusinessSubsystem::HandleCharacterBootstrap(
+	const mmo::CharacterBootstrapResult& Result)
+{
+	UMMONetworkSubsystem* Network = NetworkSubsystem.Get();
+	if (bInvalidatingSession || bSessionCallbackActive
+		|| Session.Mode != EMMOClientRuntimeMode::Online
+		|| Session.Phase != EMMOClientSessionPhase::InWorld
+		|| !Network || !Network->IsWorldSessionReady())
+	{
+		return;
+	}
+	const mmo::CharacterBootstrapSnapshot* Snapshot = Result.snapshot
+		? &Result.snapshot.value() : nullptr;
+	if (!Result.succeeded() || !Snapshot
+		|| Snapshot->account_id.value != static_cast<uint64>(Session.AccountId)
+		|| Snapshot->character_id.value
+			!= static_cast<uint64>(Session.CharacterId)
+		|| Snapshot->entity_id.value != static_cast<uint64>(Session.EntityId))
+	{
+		UE_LOG(LogMMOClientBusiness, Error,
+			TEXT("Authoritative world bootstrap failed or mismatched the active session."));
+		return;
+	}
+	if (Network->GetRuntimeStreamState()
+			!= EMMORuntimeStreamState::Unbound
+		|| Network->RequestSkillBook() == 0)
+	{
+		UE_LOG(LogMMOClientBusiness, Error,
+			TEXT("Unable to request the skill baseline after world bootstrap."));
+	}
+}
+
+void UMMOClientBusinessSubsystem::HandleWorldSessionDescriptor(
+	const mmo::world_session_wire::WorldSessionDescriptor& Descriptor)
+{
+	if (bInvalidatingSession || bSessionCallbackActive
+		|| Session.Mode != EMMOClientRuntimeMode::Online
+		|| !Descriptor.isValid()
+		|| Descriptor.account_id.value > static_cast<uint64>(MAX_int64)
+		|| Descriptor.character_id.value > static_cast<uint64>(MAX_int64)
+		|| Descriptor.entity_id.value > static_cast<uint64>(MAX_int64)
+		|| Descriptor.world_instance_id.value > static_cast<uint64>(MAX_int64)
+		|| Descriptor.server_id > static_cast<uint32>(MAX_int32))
+	{
+		UE_LOG(LogMMOClientBusiness, Error,
+			TEXT("Rejected an invalid or reentrant MMO world-session descriptor."));
+		return;
+	}
+
+	const int64 AccountId = static_cast<int64>(Descriptor.account_id.value);
+	const int64 CharacterId = static_cast<int64>(Descriptor.character_id.value);
+	const int64 EntityId = static_cast<int64>(Descriptor.entity_id.value);
+	const int64 WorldInstanceId =
+		static_cast<int64>(Descriptor.world_instance_id.value);
+	if (Session.AccountId != AccountId)
+	{
+		UE_LOG(LogMMOClientBusiness, Error,
+			TEXT("Rejected an MMO world-session descriptor for another account."));
+		return;
+	}
+	if (Session.Phase == EMMOClientSessionPhase::InWorld)
+	{
+		if (Session.CharacterId == CharacterId && Session.EntityId == EntityId
+			&& Session.WorldInstanceId == WorldInstanceId)
+		{
+			const UMMONetworkSubsystem* Network = NetworkSubsystem.Get();
+			if (!Network || Network->GetRuntimeStreamState()
+				!= EMMORuntimeStreamState::BarrierBlocked) return;
+			if (Descriptor.issued_at_ms <= LastWorldSessionIssuedAtMs)
+			{
+				UE_LOG(LogMMOClientBusiness, Error,
+					TEXT("Rejected a stale MMO world-session rebuild descriptor."));
+				return;
+			}
+			// Gate only forwards a descriptor for a new internal world-entry
+			// generation after the barrier. Re-enter through the normal world
+			// boundary so a same public world id cannot retain old projections.
+			ResetFeaturesFromScope(
+				EMMOClientFeatureScope::World, EMMOClientResetReason::WorldTravel);
+		}
+		else
+		{
+			UE_LOG(LogMMOClientBusiness, Error,
+				TEXT("Rejected an MMO world-session descriptor that conflicts with the active world."));
+			return;
+		}
+	}
+
+	FString Error;
+	if (Session.Phase == EMMOClientSessionPhase::CharacterSelect)
+	{
+		if (!BeginWorldEntry(CharacterId, WorldInstanceId, Error))
+		{
+			UE_LOG(LogMMOClientBusiness, Error,
+				TEXT("Unable to begin authoritative world entry: %s"), *Error);
+			return;
+		}
+	}
+	else if (Session.Phase != EMMOClientSessionPhase::LoadingWorld
+		|| Session.CharacterId != CharacterId
+		|| Session.WorldInstanceId != WorldInstanceId)
+	{
+		UE_LOG(LogMMOClientBusiness, Error,
+			TEXT("Rejected an MMO world-session descriptor in phase %u."),
+			static_cast<uint8>(Session.Phase));
+		return;
+	}
+
+	Session.ServerId = static_cast<int32>(Descriptor.server_id);
+	if (!NotifyWorldReady(EntityId, Error))
+	{
+		UE_LOG(LogMMOClientBusiness, Error,
+			TEXT("Unable to complete authoritative world entry: %s"), *Error);
+		return;
+	}
+	LastWorldSessionIssuedAtMs = Descriptor.issued_at_ms;
 }
 
 bool UMMOClientBusinessSubsystem::LeaveWorld(FString& OutError)
@@ -1129,6 +1268,7 @@ void UMMOClientBusinessSubsystem::InvalidateSession(
 	{
 		Session.AccountId = 0;
 		Session.ServerId = 0;
+		LastWorldSessionIssuedAtMs = 0;
 	}
 	if (static_cast<uint8>(Scope) <= static_cast<uint8>(EMMOClientFeatureScope::Character))
 	{

@@ -29,9 +29,14 @@ public:
 	const FYijianSkillDefinition* GetYijianSkillConfig(const FString& SkillId) const;
 	const FYijianSkillDefinition* GetYijianSkillConfigByNumericId(int64 NumericSkillId) const;
 	const FYijianStatusDefinition* GetYijianStatusConfig(const FString& StatusId) const;
+	const FYijianStatusDefinition* GetYijianStatusConfigByNumericId(int64 NumericStatusId) const;
 	TArray<FYijianSkillDefinition> GetYijianSkillsBySchool(const FString& SchoolId) const;
 	const TArray<FYijianSkillDefinition>& GetYijianSkillCatalog() const { return YijianSkillCatalog; }
 	uint64 GetYijianSkillCatalogFingerprint() const { return YijianSkillCatalogFingerprint; }
+	int32 GetYijianSkillCatalogVersion() const { return YijianSkillCatalogVersion; }
+	double GetYijianRangeUnitCentimeters() const { return YijianRangeUnitCentimeters; }
+	bool IsYijianRangeUnitScaleConfirmed() const { return bYijianRangeUnitScaleConfirmed; }
+	bool AreYijianLearningRulesConfirmed() const { return bYijianLearningRulesConfirmed; }
 
 	UFUNCTION(BlueprintPure, Category = "RPG|Config")
 	bool HasLoadedConfigs() const { return bLoaded; }
@@ -64,9 +69,15 @@ private:
 	TMap<int64, FString> YijianSkillCodeByNumericId;
 
 	uint64 YijianSkillCatalogFingerprint = 0;
+	int32 YijianSkillCatalogVersion = 0;
+	double YijianRangeUnitCentimeters = 0.0;
+	bool bYijianRangeUnitScaleConfirmed = false;
+	bool bYijianLearningRulesConfirmed = false;
 
 	UPROPERTY()
 	TMap<FString, FYijianStatusDefinition> YijianStatusesById;
+
+	TMap<int64, FString> YijianStatusIdByNumericId;
 
 	bool bLoaded = false;
 };

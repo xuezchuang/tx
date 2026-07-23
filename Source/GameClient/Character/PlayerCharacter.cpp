@@ -19,6 +19,7 @@
 #include "InputModifiers.h"
 #include "Inventory/InventoryComponent.h"
 #include "MMO/MMOClientIntentSubsystem.h"
+#include "MMO/MMOActionBarPreferenceSubsystem.h"
 #include "MMO/MMOClientMovementStateSubsystem.h"
 #include "MMO/MMOCharacterGameplayStateSubsystem.h"
 #include "MMO/MMOCombatStateSubsystem.h"
@@ -227,6 +228,11 @@ void APlayerCharacter::EndPlay(const EEndPlayReason::Type EndPlayReason)
 			Network->OnStateChanged.Remove(NetworkStateChangedHandle);
 			NetworkStateChangedHandle.Reset();
 		}
+		if (RuntimeRecoveryAppliedHandle.IsValid())
+		{
+			Network->OnRuntimeRecoveryApplied.Remove(RuntimeRecoveryAppliedHandle);
+			RuntimeRecoveryAppliedHandle.Reset();
+		}
 	}
 	if (UMMOClientStateSubsystem* State = MMOStateSubsystem.Get())
 	{
@@ -235,6 +241,12 @@ void APlayerCharacter::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	if (UMMOCombatStateSubsystem* CombatState = MMOCombatStateSubsystem.Get())
 	{
 		CombatState->OnSkillCastsChanged.RemoveDynamic(this, &APlayerCharacter::HandleMMOSkillCastsChanged);
+		CombatState->OnRuntimeResourceChanged.RemoveDynamic(
+			this, &APlayerCharacter::HandleMMORuntimeResourceChanged);
+		CombatState->OnRuntimeSkillCooldownChanged.RemoveDynamic(
+			this, &APlayerCharacter::HandleMMORuntimeSkillCooldownChanged);
+		CombatState->OnCombatStateCleared.RemoveDynamic(
+			this, &APlayerCharacter::HandleMMOCombatStateCleared);
 	}
 	if (UMMOCharacterGameplayStateSubsystem* GameplayState = MMOGameplayStateSubsystem.Get())
 	{
@@ -280,6 +292,12 @@ void APlayerCharacter::BindMMOClientState()
 		{
 			MMOCombatStateSubsystem = CombatState;
 			CombatState->OnSkillCastsChanged.AddUniqueDynamic(this, &APlayerCharacter::HandleMMOSkillCastsChanged);
+			CombatState->OnRuntimeResourceChanged.AddUniqueDynamic(
+				this, &APlayerCharacter::HandleMMORuntimeResourceChanged);
+			CombatState->OnRuntimeSkillCooldownChanged.AddUniqueDynamic(
+				this, &APlayerCharacter::HandleMMORuntimeSkillCooldownChanged);
+			CombatState->OnCombatStateCleared.AddUniqueDynamic(
+				this, &APlayerCharacter::HandleMMOCombatStateCleared);
 		}
 	}
 	if (!MMOGameplayStateSubsystem.IsValid())
@@ -322,6 +340,11 @@ void APlayerCharacter::BindMMOClientState()
 			{
 				NetworkStateChangedHandle = Network->OnStateChanged.AddUObject(
 					this, &APlayerCharacter::HandleMMONetworkStateChanged);
+			}
+			if (!RuntimeRecoveryAppliedHandle.IsValid())
+			{
+				RuntimeRecoveryAppliedHandle = Network->OnRuntimeRecoveryApplied.AddUObject(
+					this, &APlayerCharacter::HandleMMORuntimeRecoveryApplied);
 			}
 		}
 	}
@@ -399,6 +422,118 @@ void APlayerCharacter::HandleMMOSkillCastsChanged(const int64 CasterEntityId)
 	}
 }
 
+void APlayerCharacter::HandleMMORuntimeResourceChanged(
+	const int64 EntityId, const EMMOClientResourceType ResourceType)
+{
+	FLocalMMOSkillIdentity LocalIdentity;
+	const UMMOCombatStateSubsystem* CombatState = MMOCombatStateSubsystem.Get();
+	if (!CombatState || EntityId <= 0
+		|| !ResolveLocalMMOSkillIdentity(
+			GetGameInstance(), MMOStateSubsystem.Get(), LocalIdentity)
+		|| EntityId != LocalIdentity.EntityId)
+	{
+		return;
+	}
+	FMMOClientRuntimeResourceState Projection;
+	if (CombatState->FindRuntimeResourceState(
+		EntityId, ResourceType, Projection))
+	{
+		ApplyMMORuntimeResourceProjection(
+			LocalIdentity.EntityId, Projection, AttributeComponent, SkillComponent);
+	}
+}
+
+void APlayerCharacter::HandleMMORuntimeSkillCooldownChanged(const int64 SkillId)
+{
+	if (!SkillComponent || SkillId <= 0) return;
+	const UMMOCombatStateSubsystem* CombatState = MMOCombatStateSubsystem.Get();
+	FMMOClientRuntimeSkillCooldownState RuntimeCooldown;
+	if (!CombatState
+		|| !CombatState->FindRuntimeSkillCooldownState(SkillId, RuntimeCooldown))
+	{
+		return;
+	}
+	FLocalMMOSkillIdentity LocalIdentity;
+	if (!ResolveLocalMMOSkillIdentity(
+		GetGameInstance(), MMOStateSubsystem.Get(), LocalIdentity)
+		|| RuntimeCooldown.Source.EntityId != LocalIdentity.EntityId)
+	{
+		return;
+	}
+	SkillComponent->ApplyAuthoritativeRuntimeCooldown(RuntimeCooldown);
+}
+
+void APlayerCharacter::HandleMMOCombatStateCleared()
+{
+	ClearMMORuntimeProjectionState(AttributeComponent, SkillComponent);
+}
+
+void APlayerCharacter::ClearMMORuntimeProjectionState(
+	UAttributeComponent* Attributes, USkillComponent* Skills)
+{
+	if (Attributes)
+	{
+		Attributes->ClearAuthoritativeCombatSnapshot();
+	}
+	if (Skills)
+	{
+		Skills->ClearAuthoritativeSkillCastState();
+		Skills->ClearAuthoritativeRuntimeCooldowns();
+		Skills->ClearAuthoritativeRuntimeEnergy();
+	}
+}
+
+bool APlayerCharacter::ApplyMMORuntimeResourceProjection(
+	const int64 LocalEntityId,
+	const FMMOClientRuntimeResourceState& Projection,
+	UAttributeComponent* Attributes,
+	USkillComponent* Skills)
+{
+	if (LocalEntityId <= 0 || Projection.Target.EntityId != LocalEntityId
+		|| Projection.Target.Kind != EMMOClientEntityKind::Player
+		|| !FMath::IsFinite(Projection.ValueAfter)
+		|| Projection.ValueAfter < 0.0
+		|| Projection.ValueAfter > static_cast<double>(MAX_flt))
+	{
+		return false;
+	}
+	const float ValueAfter = static_cast<float>(Projection.ValueAfter);
+	switch (Projection.ResourceType)
+	{
+	case EMMOClientResourceType::Health:
+		if (!Attributes) return false;
+		Attributes->ApplyAuthoritativeHealthCurrent(ValueAfter);
+		return true;
+	case EMMOClientResourceType::Mana:
+		if (!Attributes) return false;
+		Attributes->ApplyAuthoritativeManaCurrent(ValueAfter);
+		return true;
+	case EMMOClientResourceType::Energy:
+	{
+		const double RoundedEnergy = FMath::RoundToDouble(Projection.ValueAfter);
+		if (!Skills || RoundedEnergy > static_cast<double>(MAX_int32)
+			|| !FMath::IsNearlyEqual(Projection.ValueAfter, RoundedEnergy))
+		{
+			return false;
+		}
+		const int32 SkillEnergy = static_cast<int32>(RoundedEnergy);
+		Skills->ApplyAuthoritativeSkillEnergy(
+			SkillEnergy, Projection.OccurredAtMs, Projection.EventSequence);
+		if (!Skills->HasAuthoritativeSkillEnergy()) return false;
+		// Existing HUD resources expose skill energy through the mana pool.
+		if (Attributes)
+		{
+			Attributes->ApplyAuthoritativeManaCurrent(
+				static_cast<float>(
+					Skills->GetAuthoritativeRemainingSkillEnergy()));
+		}
+		return true;
+	}
+	default:
+		return false;
+	}
+}
+
 void APlayerCharacter::HandleMMOSkillBookChanged()
 {
 	if (!SkillComponent) return;
@@ -406,6 +541,7 @@ void APlayerCharacter::HandleMMOSkillBookChanged()
 	if (!GameplayState || !GameplayState->HasSkillBook())
 	{
 		SkillComponent->ClearAuthoritativeSkillBook();
+		SkillComponent->ClearActionBarBindings();
 		return;
 	}
 	const FMMOClientSkillBook SkillBook = GameplayState->GetSkillBook();
@@ -416,9 +552,50 @@ void APlayerCharacter::HandleMMOSkillBookChanged()
 		|| SkillBook.CasterEntityId != LocalIdentity.EntityId)
 	{
 		SkillComponent->ClearAuthoritativeSkillBook();
+		SkillComponent->ClearActionBarBindings();
 		return;
 	}
 	SkillComponent->ApplyAuthoritativeSkillBook(SkillBook);
+	if (MMOCombatStateSubsystem.IsValid())
+	{
+		for (const FMMOClientLearnedSkill& Learned : SkillBook.LearnedSkills)
+		{
+			HandleMMORuntimeSkillCooldownChanged(Learned.SkillId);
+		}
+		HandleMMORuntimeResourceChanged(
+			LocalIdentity.EntityId, EMMOClientResourceType::Health);
+		HandleMMORuntimeResourceChanged(
+			LocalIdentity.EntityId, EMMOClientResourceType::Mana);
+		HandleMMORuntimeResourceChanged(
+			LocalIdentity.EntityId, EMMOClientResourceType::Energy);
+	}
+
+	const UMMOClientBusinessSubsystem* Runtime = GetGameInstance()
+		? GetGameInstance()->GetSubsystem<UMMOClientBusinessSubsystem>() : nullptr;
+	const FMMOClientSessionContext Session = Runtime
+		? Runtime->GetSessionContext() : FMMOClientSessionContext{};
+	FMMOActionBarPreferenceKey PreferenceKey;
+	PreferenceKey.ServerId = Session.ServerId;
+	PreferenceKey.AccountId = Session.AccountId;
+	PreferenceKey.CharacterId = Session.CharacterId;
+	TArray<FMMOClientActionBarSlot> StoredBindings;
+	uint64 StoredCatalogFingerprint = 0;
+	const UMMOActionBarPreferenceSubsystem* Preferences = GetGameInstance()
+		? GetGameInstance()->GetSubsystem<UMMOActionBarPreferenceSubsystem>() : nullptr;
+	if (Preferences && PreferenceKey.IsValid()
+		&& PreferenceKey.CharacterId == SkillBook.CharacterId
+		&& Preferences->LoadBindings(
+			PreferenceKey, StoredBindings, StoredCatalogFingerprint))
+	{
+		// The stored fingerprint is diagnostic only. Each binding is validated
+		// against the current learned book and current executable catalog below.
+		(void)StoredCatalogFingerprint;
+		SkillComponent->ReplaceActionBarBindings(StoredBindings);
+	}
+	else
+	{
+		SkillComponent->ClearActionBarBindings();
+	}
 }
 
 void APlayerCharacter::HandleMMOQuestJournalChanged()
@@ -681,6 +858,10 @@ bool APlayerCharacter::CastSkillSlot(const int32 SlotIndex)
 	const UGameInstance* GameInstance = GetGameInstance();
 	const UConfigManager* ConfigManager = GameInstance
 		? GameInstance->GetSubsystem<UConfigManager>() : nullptr;
+	const UMMOClientBusinessSubsystem* Runtime = GameInstance
+		? GameInstance->GetSubsystem<UMMOClientBusinessSubsystem>() : nullptr;
+	const bool bOnlineMode = Runtime
+		&& Runtime->GetSessionContext().Mode == EMMOClientRuntimeMode::Online;
 	FString SkillCode;
 	FMMOClientActionBarSlot BoundSlot;
 	if (SkillComponent->GetActionBarSlot(SlotIndex, BoundSlot) && ConfigManager)
@@ -691,7 +872,7 @@ bool APlayerCharacter::CastSkillSlot(const int32 SlotIndex)
 			SkillCode = BoundSkill->SkillId;
 		}
 	}
-	if (SkillCode.IsEmpty() && KnownSkillIds.IsValidIndex(SlotIndex))
+	if (!bOnlineMode && SkillCode.IsEmpty() && KnownSkillIds.IsValidIndex(SlotIndex))
 	{
 		SkillCode = KnownSkillIds[SlotIndex];
 	}
@@ -701,9 +882,14 @@ bool APlayerCharacter::CastSkillSlot(const int32 SlotIndex)
 	{
 		return false;
 	}
-	if (const UMMONetworkSubsystem* Network = MMONetworkSubsystem.Get();
-		Network && Network->IsConnected() && Network->IsWorldSessionReady())
+	if (bOnlineMode)
 	{
+		const UMMONetworkSubsystem* Network = MMONetworkSubsystem.Get();
+		if (!Network || !Network->IsConnected() || !Network->IsWorldSessionReady()
+			|| !Network->IsRuntimeStreamAvailable())
+		{
+			return false;
+		}
 		FMMOClientTargetSpec Target;
 		if (!BuildMMOSkillTarget(*Skill, Target))
 		{
@@ -784,8 +970,17 @@ bool APlayerCharacter::BuildMMOSkillTarget(
 		}
 		else
 		{
+			const UGameInstance* GameInstance = GetGameInstance();
+			const UConfigManager* ConfigManager = GameInstance
+				? GameInstance->GetSubsystem<UConfigManager>() : nullptr;
+			if (!ConfigManager || !ConfigManager->IsYijianRangeUnitScaleConfirmed())
+			{
+				return false;
+			}
 			const FYijianSkillLevelConfig* Level = Skill.GetReferenceLevelDefinition();
-			const float RangeCm = Level ? static_cast<float>(Level->RangeUnits * 100.0) : 0.0f;
+			const float RangeCm = Level
+				? static_cast<float>(Level->RangeUnits
+					* ConfigManager->GetYijianRangeUnitCentimeters()) : 0.0f;
 			OutTarget.Location = GetActorLocation() + GetActorForwardVector() * RangeCm;
 		}
 		return true;
@@ -806,7 +1001,14 @@ void APlayerCharacter::InitializeDefaultSkillActionBar()
 	const UConfigManager* ConfigManager = GameInstance
 		? GameInstance->GetSubsystem<UConfigManager>() : nullptr;
 	if (!ConfigManager) return;
-	for (int32 SlotIndex = 0; SlotIndex < KnownSkillIds.Num() && SlotIndex < 10; ++SlotIndex)
+	const UMMOClientBusinessSubsystem* Runtime = GameInstance
+		? GameInstance->GetSubsystem<UMMOClientBusinessSubsystem>() : nullptr;
+	if (Runtime && Runtime->GetSessionContext().Mode == EMMOClientRuntimeMode::Online)
+	{
+		return;
+	}
+	for (int32 SlotIndex = 0; SlotIndex < KnownSkillIds.Num()
+		&& SlotIndex < USkillComponent::ActionBarSlotCount; ++SlotIndex)
 	{
 		FMMOClientActionBarSlot Existing;
 		if (SkillComponent->GetActionBarSlot(SlotIndex, Existing)) continue;
@@ -863,9 +1065,12 @@ void APlayerCharacter::HandleMMOSkillCastResult(
 		Result.skill_id.value, Result.skill_ready_at_ms, Result.global_ready_at_ms,
 		Result.server_timestamp_ms,
 		Result.caster_entity_id.isValid() ? Result.remaining_skill_energy : -1);
-	if (AttributeComponent && Result.caster_entity_id.isValid())
+	if (AttributeComponent && Result.caster_entity_id.isValid()
+		&& SkillComponent->HasAuthoritativeSkillEnergy())
 	{
-		AttributeComponent->ApplyAuthoritativeManaCurrent(Result.remaining_skill_energy);
+		AttributeComponent->ApplyAuthoritativeManaCurrent(
+			static_cast<float>(
+				SkillComponent->GetAuthoritativeRemainingSkillEnergy()));
 	}
 	if (Result.phase == mmo::SkillCastPhase::Rejected)
 	{
@@ -893,6 +1098,29 @@ void APlayerCharacter::HandleMMOSkillCastResult(
 	CastState.CompletesAtMs = Result.completes_at_ms;
 	CastState.OccurredAtMs = Result.server_timestamp_ms;
 	SkillComponent->ApplyAuthoritativeSkillCastState(CastState);
+}
+
+void APlayerCharacter::HandleMMORuntimeRecoveryApplied(
+	const FMMOClientRuntimeRecoveryApplied& Applied)
+{
+	FLocalMMOSkillIdentity LocalIdentity;
+	if (!SkillComponent || Applied.LastEventSequence < 0
+		|| Applied.ServerTimestampMs < 0 || Applied.RemainingSkillEnergy < 0
+		|| !ResolveLocalMMOSkillIdentity(
+			GetGameInstance(), MMOStateSubsystem.Get(), LocalIdentity))
+	{
+		return;
+	}
+	SkillComponent->ApplyAuthoritativeSkillEnergy(
+		Applied.RemainingSkillEnergy,
+		Applied.ServerTimestampMs,
+		Applied.LastEventSequence);
+	if (AttributeComponent && SkillComponent->HasAuthoritativeSkillEnergy())
+	{
+		AttributeComponent->ApplyAuthoritativeManaCurrent(
+			static_cast<float>(
+				SkillComponent->GetAuthoritativeRemainingSkillEnergy()));
+	}
 }
 
 void APlayerCharacter::HandleMMONetworkStateChanged(

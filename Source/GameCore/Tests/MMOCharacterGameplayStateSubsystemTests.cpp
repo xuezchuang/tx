@@ -122,8 +122,14 @@ bool FMMOCharacterSkillBookSnapshotTest::RunTest(const FString& Parameters)
 	Snapshot.remaining_skill_energy = 80;
 	Snapshot.learned_skills.push_back({mmo::SkillId{11102}, 1, 9'000});
 	Snapshot.cooldowns.push_back({mmo::SkillId{11102}, {}, 0, 1, 40'000, 0});
+	TestFalse(TEXT("Another character's snapshot is rejected before commit"),
+		State->ApplySkillBookSnapshot(
+			Snapshot, 12345, 2002, 3001, Error));
+	TestFalse(TEXT("Identity rejection leaves the aggregate empty"),
+		State->HasSkillBook());
 	TestTrue(TEXT("Matching atomic skill snapshot applies"),
-		State->ApplySkillBookSnapshot(Snapshot, 12345, Error));
+		State->ApplySkillBookSnapshot(
+			Snapshot, 12345, 2001, 3001, Error));
 	const FMMOClientSkillBook View = State->GetSkillBook();
 	TestEqual(TEXT("Snapshot entity is retained"), View.CasterEntityId,
 		static_cast<int64>(3001));
@@ -136,10 +142,12 @@ bool FMMOCharacterSkillBookSnapshotTest::RunTest(const FString& Parameters)
 
 	Snapshot.cooldown_revision = 2;
 	TestFalse(TEXT("Regressed atomic cooldown revision is rejected"),
-		State->ApplySkillBookSnapshot(Snapshot, 12345, Error));
+		State->ApplySkillBookSnapshot(
+			Snapshot, 12345, 2001, 3001, Error));
 	Snapshot.cooldown_revision = 4;
 	TestFalse(TEXT("Catalog mismatch is rejected before commit"),
-		State->ApplySkillBookSnapshot(Snapshot, 54321, Error));
+		State->ApplySkillBookSnapshot(
+			Snapshot, 54321, 2001, 3001, Error));
 	TestEqual(TEXT("Rejected snapshots preserve the previous aggregate"),
 		State->GetSkillBook().CooldownRevision, static_cast<int64>(3));
 	return true;
